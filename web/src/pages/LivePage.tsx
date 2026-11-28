@@ -1,4 +1,5 @@
 import { ArrowRight, RotateCcw, Unplug, WifiOff } from "lucide-react";
+import { RunError } from "../components/RunError";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import type { AttackReport, AttackStatus, GatewayConfig, MockScenario, PDESReport, PDESStatus, RunRecord, RunState, RunStatus } from "../api/types";
@@ -9,6 +10,7 @@ import { PartitionTimingList } from "../components/PartitionTiming";
 import { ProgressBar, StateBadge, TaskGrid } from "../components/RunBits";
 import { EmptyState, LoadingState, Notice, PageHeading, SectionTitle, StatStrip } from "../components/PagePrimitives";
 import { formatDuration } from "../lib/format";
+import { batchStatus } from "../lib/status";
 import { partitionBreakdown } from "../lib/pdes";
 
 const POLL_MS = 500;
@@ -110,7 +112,7 @@ export function LivePage({ runId, scenario, mockEnabled }: { runId: string; scen
       <section className="page-content">
         <EmptyState icon={<WifiOff size={22} />} title={loadError.notFound ? "Run not found" : "Unable to load run"}>
           <span>{loadError.notFound ? "The gateway has no record of this run." : loadError.message}</span>
-          <a href="#/launch">Launch a new run</a>
+          <a href="#/new">Launch a new run</a>
         </EmptyState>
       </section>
     );
@@ -122,7 +124,7 @@ export function LivePage({ runId, scenario, mockEnabled }: { runId: string; scen
     return <SpecializedLiveView kind={record.params.kind} api={api} runId={runId} record={record} status={status} state={state} />;
   }
 
-  const legacyStatus = status && !("kind" in status) ? status : null;
+  const legacyStatus = batchStatus(status);
   const total = legacyStatus?.replications ?? record.params.replications;
   const counts = legacyStatus ?? { pending: total, assigned: 0, complete: 0, failed: 0, failed_attempts: 0 };
   const peers = config?.peers.map((peer) => peer.id) ?? [];
@@ -158,18 +160,18 @@ export function LivePage({ runId, scenario, mockEnabled }: { runId: string; scen
           <div>
             <strong>The coordinator {record.coordinator} stopped responding</strong>
             <p>Batch state lives only on the coordinating node, so this batch cannot finish. Seeds fully determine results: resubmitting with the same base seed on another node reproduces it exactly.</p>
-            <a className="banner-action" href={`#/launch?resubmit=${encodeURIComponent(runId)}`}><RotateCcw size={15} />Resubmit on another node with the same base seed</a>
+            <a className="banner-action" href={`#/new/queue?resubmit=${encodeURIComponent(runId)}`}><RotateCcw size={15} />Resubmit on another node with the same base seed</a>
           </div>
         </div>
       )}
       {state === "complete" && (
         <div className="complete-banner" role="status">
           <span><strong>Batch complete.</strong> {record.params.kind === "network" ? "The network results are ready." : "The final report is ready."}</span>
-          <a className="banner-action" href={`#/report/${encodeURIComponent(runId)}`}>View report<ArrowRight size={15} /></a>
+          <a className="banner-action" href={`#/runs/${encodeURIComponent(runId)}?tab=results`}>View report<ArrowRight size={15} /></a>
         </div>
       )}
       {state === "failed" || state === "unknown" ? (
-        <Notice kind="error">The gateway could not determine how this batch ended.</Notice>
+        <Notice kind="error"><span>The gateway lost track of this batch before it finished, so its result is unknown. <a href={`#/new/queue?resubmit=${encodeURIComponent(runId)}`}>Run it again with the same seed</a> or <a href="#/cluster">check the cluster</a>.</span></Notice>
       ) : null}
       {pollError && state === "running" && (
         <Notice kind="warning">Status unavailable: {pollError} Retrying with backoff.</Notice>
@@ -259,7 +261,7 @@ function SpecializedLiveView({ kind, api, runId, record, status, state }: {
         const created = await api.createPDESRun(
           survivors[0].id, networkScenario, parts, record.params.base_seed, record.params.baseline ?? true,
         );
-        window.location.hash = `#/live/${encodeURIComponent(created.run_id)}`;
+        window.location.hash = `#/runs/${encodeURIComponent(created.run_id)}?tab=live`;
       } else {
         if (!attackScenario) return;
         const parts = Math.min(survivors.length, attackScenario.nodes.length);
@@ -267,7 +269,7 @@ function SpecializedLiveView({ kind, api, runId, record, status, state }: {
         const created = await api.createAttackRun(
           survivors[0].id, attackScenario, parts, record.params.base_seed, record.params.baseline ?? true,
         );
-        window.location.hash = `#/live/${encodeURIComponent(created.run_id)}`;
+        window.location.hash = `#/runs/${encodeURIComponent(created.run_id)}?tab=live`;
       }
     } catch (cause) {
       const fallback = kind === "pdes" ? "Could not rerun on surviving nodes." : "Could not rerun the campaign on surviving nodes.";
@@ -316,9 +318,9 @@ function SpecializedLiveView({ kind, api, runId, record, status, state }: {
       </>}
       {partitionedStatus?.stale && <Notice kind="warning">Showing the last stored partition snapshot; the coordinator is unavailable.</Notice>}
       {state === "failed" && <Notice kind="error">
-        <strong>{kind === "pdes" ? "Partitioned run failed" : "Campaign failed"}{partitionedStatus?.failed_node ? ` on ${partitionedStatus.failed_node}` : ""}.</strong> {partitionedStatus?.error ?? report?.error ?? "The coordinator reported a worker failure."}
+        <RunError title={`${kind === "pdes" ? "Partitioned run failed" : "Campaign failed"}${partitionedStatus?.failed_node ? ` on ${partitionedStatus.failed_node}` : ""}.`} raw={partitionedStatus?.error ?? report?.error} fallback="The coordinator reported a worker failure." />
         {canRerun && <button className="ghost-button" type="button" disabled={rerunning} onClick={() => void rerun()}>{rerunning ? "Rerunning…" : "Rerun on surviving nodes"}</button>}
-        <a className="banner-action" href={`#/report/${encodeURIComponent(runId)}`}>View failure report<ArrowRight size={15} /></a>
+        <a className="banner-action" href={`#/runs/${encodeURIComponent(runId)}?tab=results`}>View failure report<ArrowRight size={15} /></a>
       </Notice>}
       {state === "coordinator_lost" && <div className="lost-banner" role="alert">
         <Unplug size={20} /><div><strong>The coordinator {record.coordinator} stopped responding</strong>
@@ -331,7 +333,7 @@ function SpecializedLiveView({ kind, api, runId, record, status, state }: {
       {rerunError && <Notice kind="error">{rerunError}</Notice>}
       {state === "complete" && <div className="complete-banner" role="status">
         <span><strong>{kind === "pdes" ? "Partitioned run complete." : "Campaign complete."}</strong> {kind === "pdes" ? "Merged metrics are ready." : "Merged campaign samples are ready."}</span>
-        <a className="banner-action" href={`#/report/${encodeURIComponent(runId)}`}>View report<ArrowRight size={15} /></a></div>}
+        <a className="banner-action" href={`#/runs/${encodeURIComponent(runId)}?tab=results`}>View report<ArrowRight size={15} /></a></div>}
       <SectionTitle title="Per-partition timing" note="compute versus barrier wait" />
       <PartitionTimingList breakdown={timing} legend />
     </section>

@@ -66,5 +66,5 @@ export function parseHash(hash: string): { route: string; id: string | null; que
       id = rawId;
     }
   }
-  return { route: route || "cluster", id, query: new URLSearchParams(search) };
+  return { route: route || "home", id, query: new URLSearchParams(search) };
 }

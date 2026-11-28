@@ -54,7 +54,7 @@ describe("chartDomain", () => {
 
 describe("format helpers", () => {
   it("parses hash routes with IDs and queries", () => {
-    expect(parseHash("")).toMatchObject({ route: "cluster", id: null });
+    expect(parseHash("")).toMatchObject({ route: "home", id: null });
     expect(parseHash("#/live/abc%2Fdef")).toMatchObject({ route: "live", id: "abc/def" });
     const launch = parseHash("#/launch?resubmit=xyz");
     expect(launch.route).toBe("launch");

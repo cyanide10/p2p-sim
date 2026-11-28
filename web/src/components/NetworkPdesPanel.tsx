@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { CircleDot, LoaderCircle, Network, Play } from "lucide-react";
 import type { PartitionPlan } from "../api/types";
 import { NetworkNumberInput } from "./NetworkNumberInput";
@@ -28,12 +29,14 @@ interface Props {
   onRun: () => void;
   /** Packets one copy of the current network offers, for the speed outlook. */
   offeredPackets: number;
+  /** A message raised by this panel's actions, shown beside them. */
+  notice?: ReactNode;
 }
 
 export function NetworkPdesPanel({
   grid, onGrid, parts, onParts, seed, onSeed, advancedOpen, onAdvancedOpen,
   baseline, onBaseline, healthyCount, maxParts, coordinator, hasErrors,
-  partitionPlan, planning, submitting, onGenerate, onPreview, onRun, offeredPackets,
+  partitionPlan, planning, submitting, onGenerate, onPreview, onRun, offeredPackets, notice,
 }: Props) {
   const outlook = partitionPlan ? splitOutlook(offeredPackets, partitionPlan.windows) : null;
   const updateGrid = (patch: Partial<Omit<GridOptions, "seed">>) => onGrid({ ...grid, ...patch });
@@ -59,6 +62,7 @@ export function NetworkPdesPanel({
           {submitting ? <LoaderCircle size={15} className="button-spin" /> : <Play size={15} fill="currentColor" />}2. Run partitioned
         </button>
       </div>
+      {notice && <div className="pdes-notice" aria-live="polite">{notice}</div>}
       <p className="pdes-plan-note">{healthyCount} healthy nodes · up to {maxParts} partitions{partitionPlan ? "" : " · the canvas colours each node by partition after a preview"}</p>
       {partitionPlan && <div className="pdes-plan-summary" role="status">
         <span><strong>Lookahead</strong> {partitionPlan.lookahead.toPrecision(4)} s</span>
@@ -82,7 +86,7 @@ export function NetworkPdesPanel({
           <NetworkNumberInput label="Flows" value={grid.flowCount} onChange={(value) => updateGrid({ flowCount: Math.round(value) })} min={1} step="1" />
           <NetworkNumberInput label="Flow rate (pkt/s)" value={grid.flowRate} onChange={(value) => updateGrid({ flowRate: value })} min={0.01} />
           <NetworkNumberInput label="Bandwidth (pkt/s)" value={grid.bandwidth} onChange={(value) => updateGrid({ bandwidth: value })} min={0.01} />
-          <NetworkNumberInput label="Link delay (s)" value={grid.delay} onChange={(value) => updateGrid({ delay: value })} min={0} />
+          <NetworkNumberInput label="Link delay (ms)" value={Math.round(grid.delay * 10000) / 10} onChange={(value) => updateGrid({ delay: value / 1000 })} min={0} />
           <NetworkNumberInput label="Router service rate" value={grid.serviceRate} onChange={(value) => updateGrid({ serviceRate: value })} min={0.01} />
           <NetworkNumberInput label="Router buffer" value={grid.buffer} onChange={(value) => updateGrid({ buffer: Math.round(value) })} min={1} step="1" />
           <NetworkNumberInput label="Length (s)" value={grid.duration} onChange={(value) => updateGrid({ duration: value })} min={1} />

@@ -1,4 +1,5 @@
-import { Activity, Check, CircleX, Network, TriangleAlert } from "lucide-react";
+import { Check, CircleX, Network, TriangleAlert } from "lucide-react";
+import { RunError } from "../components/RunError";
 import type { ApiClient } from "../api/client";
 import type { PDESReport } from "../api/types";
 import { CopyJsonButton } from "../components/CopyJsonButton";
@@ -16,7 +17,7 @@ import { BandChart } from "./NetworkReport";
 const val = (value: number | null | undefined, scale = 1, digits = 2) =>
   value === null || value === undefined ? "--" : (value * scale).toFixed(digits);
 
-export function PDESReportView({ report, runId, api }: { report: PDESReport; runId: string; api: ApiClient }) {
+export function PDESReportView({ report, api }: { report: PDESReport; runId: string; api: ApiClient }) {
   const breakdown = partitionBreakdown(report.partitions);
   const metrics = report.metrics;
   const sc = report.scenario;
@@ -35,13 +36,12 @@ export function PDESReportView({ report, runId, api }: { report: PDESReport; run
         coordinator={report.coordinator}
         seed={report.base_seed}
         actions={<>
-          <a className="ghost-button" href="#/network"><Network size={15} />Network lab</a>
-          <a className="ghost-button" href={`#/live/${encodeURIComponent(runId)}`}><Activity size={15} />Progress</a>
+          <a className="ghost-button" href="#/new/network"><Network size={15} />Network lab</a>
           <CopyJsonButton value={report} label="Copy as JSON" />
         </>}
       />
       {report.stale && <Notice kind="warning">Stored snapshot: the coordinator is unavailable.</Notice>}
-      {report.state === "failed" && <Notice kind="error"><CircleX size={18} /><span><strong>Run failed{report.failed_node ? ` on ${report.failed_node}` : ""}.</strong> {report.error ?? "The coordinator reported a partition failure."}</span></Notice>}
+      {report.state === "failed" && <Notice kind="error"><CircleX size={18} /><RunError title={`Run failed${report.failed_node ? ` on ${report.failed_node}` : ""}.`} raw={report.error} fallback="The coordinator reported a partition failure." /></Notice>}
       {report.results_identical === true && <div className="serial-match serial-ok"><Check size={18} /><span>Identical to running the whole network on one node: the split changed nothing but the time it took.</span></div>}
       {report.results_identical === false && <Notice kind="error"><TriangleAlert size={18} /><span><strong>The split results differ from the one-node run.</strong> First differing value: <code>{report.first_difference ?? "unknown"}</code></span></Notice>}
 

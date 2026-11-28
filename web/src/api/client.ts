@@ -14,6 +14,7 @@ import type {
 import type { NetStreamEvent, Scenario } from "../lib/network";
 import type { AttackScenarioWire } from "../lib/attack";
 import { createSseParser, type TrafficEvent, type TrafficParams } from "../lib/traffic";
+import { normalizeRecord, normalizeReport, normalizeRunList } from "../lib/records";
 import { MockApiClient } from "./mock/MockApiClient";
 
 /** Receives live traffic events; returns nothing. Closing is via the returned function. */
@@ -95,11 +96,11 @@ export class HttpApiClient implements ApiClient {
 
   listRuns(limit: number, offset: number) {
     const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
-    return this.request<RunList>(`/api/runs?${query}`);
+    return this.request<RunList>(`/api/runs?${query}`).then(normalizeRunList);
   }
 
   getRun(runId: string) {
-    return this.request<RunRecord>(`/api/runs/${encodeURIComponent(runId)}`);
+    return this.request<RunRecord>(`/api/runs/${encodeURIComponent(runId)}`).then(normalizeRecord);
   }
 
   getStatus(runId: string) {
@@ -107,7 +108,7 @@ export class HttpApiClient implements ApiClient {
   }
 
   getReport(runId: string) {
-    return this.request<RunReport>(`/api/runs/${encodeURIComponent(runId)}/report`);
+    return this.request<RunReport>(`/api/runs/${encodeURIComponent(runId)}/report`).then(normalizeReport);
   }
 
   getHealth() {

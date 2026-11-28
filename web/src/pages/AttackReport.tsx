@@ -1,4 +1,5 @@
 import { Check, CircleX, Crosshair, TriangleAlert } from "lucide-react";
+import { RunError } from "../components/RunError";
 import { useMemo, useState } from "react";
 import type { AttackReport } from "../api/types";
 import { AttackMap } from "../components/AttackMap";
@@ -44,7 +45,7 @@ function impactValue(report: AttackReport): { label: string; value: string } {
   return { label: scenario.impactLabel, value: percent(summary.peakImpact, summary.peakImpact < 10 ? 1 : 0) };
 }
 
-export function AttackReportView({ report, runId }: { report: AttackReport; runId: string }) {
+export function AttackReportView({ report }: { report: AttackReport; runId: string }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const scenario = ATTACK_SCENARIOS[report.scenario.kind];
   const config = configFor(report);
@@ -73,8 +74,7 @@ export function AttackReportView({ report, runId }: { report: AttackReport; runI
         coordinator={report.coordinator}
         seed={report.base_seed}
         actions={<>
-          <a className="ghost-button" href="#/attack"><Crosshair size={15} />Threat lab</a>
-          <a className="ghost-button" href={`#/live/${encodeURIComponent(runId)}`}>Progress</a>
+          <a className="ghost-button" href="#/new/attack"><Crosshair size={15} />Attack campaign</a>
           <CopyJsonButton value={report} />
         </>}
       />
@@ -83,7 +83,7 @@ export function AttackReportView({ report, runId }: { report: AttackReport; runI
       {report.state === "failed" && (
         <Notice kind="error">
           <CircleX size={18} />
-          <span><strong>Campaign failed{report.failed_node ? ` on ${report.failed_node}` : ""}.</strong> {report.error ?? "The coordinator reported a partition failure."}</span>
+          <RunError title={`Campaign failed${report.failed_node ? ` on ${report.failed_node}` : ""}.`} raw={report.error} fallback="The coordinator reported a partition failure." />
         </Notice>
       )}
       {report.results_identical === true && (

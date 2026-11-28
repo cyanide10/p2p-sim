@@ -106,6 +106,8 @@ export interface TaskDetail {
 }
 
 export interface NodeStatus {
+  /** Absent for M/M/1 batches; "network" for network replication batches. */
+  kind?: "network";
   batch_id: string;
   coordinator: string;
   state: "running" | "complete";

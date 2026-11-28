@@ -1,4 +1,4 @@
-import { Activity, CircleCheck, CircleX, Network, TriangleAlert } from "lucide-react";
+import { CircleCheck, CircleX, Network, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ApiClient } from "../api/client";
 import type { Band, Estimate, NetworkReport } from "../api/types";
@@ -88,7 +88,7 @@ export function BandChart({ series, binWidth, duration, events, unit, scale = 1,
 
 // ---------------------------------------------------------------------------
 
-export function NetworkReportView({ report, runId, api }: { report: NetworkReport; runId: string; api: ApiClient }) {
+export function NetworkReportView({ report, api }: { report: NetworkReport; runId: string; api: ApiClient }) {
   const sc = report.scenario;
   const totals = report.totals;
   const flowIndex = Object.fromEntries(sc.flows.map((f, i) => [f.id, i]));
@@ -110,8 +110,7 @@ export function NetworkReportView({ report, runId, api }: { report: NetworkRepor
         coordinator={report.coordinator}
         seed={report.base_seed}
         actions={<>
-          <a className="ghost-button" href="#/network"><Network size={15} />Edit network</a>
-          <a className="ghost-button" href={`#/live/${encodeURIComponent(runId)}`}><Activity size={15} />Progress</a>
+          <a className="ghost-button" href="#/new/network"><Network size={15} />Edit network</a>
           <CopyJsonButton value={report} label="Copy as JSON" />
         </>}
       />

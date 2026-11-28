@@ -4,9 +4,9 @@ import type { RunState, TaskCounts, TaskDetail } from "../api/types";
 
 const stateLabels: Record<RunState, string> = {
   running: "Running",
-  complete: "Complete",
+  complete: "Finished",
   failed: "Failed",
-  coordinator_lost: "Coordinator lost",
+  coordinator_lost: "Lost contact",
   unknown: "Unknown",
 };
 

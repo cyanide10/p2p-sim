@@ -310,8 +310,8 @@ export function TrafficPage({ scenario, mockEnabled }: { scenario: MockScenario;
     <section className="page-content traffic-content" aria-labelledby="traffic-heading">
       <PageHeading
         id="traffic-heading"
-        eyebrow="LIVE TRAFFIC"
-        title="Traffic"
+        eyebrow="NEW RUN"
+        title="Live queue"
         lede="One router queue, simulated in real time on the node you pick. Every packet you see is an event from that node."
         actions={<StateBadge label={statusLabels[status]} tone={statusTone[status]} busy={running} />}
       />

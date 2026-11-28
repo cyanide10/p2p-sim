@@ -1,5 +1,5 @@
 import { Cpu } from "lucide-react";
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ApiError, createApiClient } from "../api/client";
 import type { AttackReport, AttackStatus, MockScenario, PartitionPlan, RunCreated } from "../api/types";
 import { Notice, PageHeading } from "../components/PagePrimitives";
@@ -82,7 +82,18 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
     setPlan(null);
   }, [kind, seed, scale, intensity, capacity, defense, parts, coordinator, mode]);
 
+  // A pool result only describes the settings it ran with. When a setting
+  // changes it is set aside, and the user is told so instead of seeing the
+  // view quietly fall back to the local model.
+  const hadRemote = useRef(false);
+  hadRemote.current = remote !== null;
   useEffect(() => {
+    if (hadRemote.current) {
+      setNotice({
+        kind: "info",
+        text: "Settings changed, so the pool result was set aside and the view now shows the local model. Run it on the pool again for a fresh result; the earlier run stays in its report.",
+      });
+    }
     setRemote(null);
     setRemoteRun(null);
   }, [kind, seed, scale, intensity, capacity, defense]);
@@ -227,8 +238,8 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
     <section className="page-content attack-content" aria-labelledby="attack-heading">
       <PageHeading
         id="attack-heading"
-        eyebrow="THREAT OPERATIONS"
-        title="Attack"
+        eyebrow="NEW RUN"
+        title="Attack campaign"
         lede="Run a large-scale campaign against a live model of your estate, then trace the damage from first foothold to recovery."
         actionsWrap={false}
         actions={<div className="attack-head-tags">

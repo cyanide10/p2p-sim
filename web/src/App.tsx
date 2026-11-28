@@ -1,17 +1,21 @@
-import { Activity, ChevronDown, CircleHelp, CircleX, Clock3, Network, RadioTower, RefreshCw, Share2, ShieldAlert } from "lucide-react";
+import { Activity, ChevronDown, CircleHelp, CircleX, Clock3, House, ListChecks, Network, Plus, RefreshCw, Server } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createApiClient } from "./api/client";
 import { MOCK_SCENARIOS, type ClusterSnapshot, type GatewayConfig, type MockScenario, type RunCreated } from "./api/types";
 import { NodeResources } from "./components/NodeResources";
+import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { EmptyState, LoadingState, Notice, PageHeading, SectionTitle, StatStrip } from "./components/PagePrimitives";
 import { parseHash } from "./lib/format";
+import { CONNECTION_LABEL, nextConnection, type ConnectionState } from "./lib/connection";
 import { startPolling } from "./lib/poll";
+import { navSection, redirectFor, runHref } from "./lib/routes";
 import { poolUsage, pushHistory, type CpuSeries } from "./lib/resources";
 import { AttackPage } from "./pages/AttackPage";
 import { LaunchPage } from "./pages/LaunchPage";
-import { LivePage } from "./pages/LivePage";
+import { HomePage, NewRunPage } from "./pages/HomePage";
 import { NetworkPage } from "./pages/NetworkPage";
-import { ReportPage } from "./pages/ReportPage";
+import { RunDetailPage } from "./pages/RunDetailPage";
+import { RunsPage } from "./pages/RunsPage";
 import { TrafficPage } from "./pages/TrafficPage";
 
 const subscribeToHash = (callback: () => void) => {
@@ -19,7 +23,7 @@ const subscribeToHash = (callback: () => void) => {
   return () => window.removeEventListener("hashchange", callback);
 };
 
-const getCurrentHash = () => window.location.hash || "#/cluster";
+const getCurrentHash = () => window.location.hash || "#/";
 
 function ClusterPage({
   scenario,
@@ -223,9 +227,28 @@ function ClusterPage({
 }
 
 function App() {
-  const hash = useSyncExternalStore(subscribeToHash, getCurrentHash, () => "#/cluster");
+  const hash = useSyncExternalStore(subscribeToHash, getCurrentHash, () => "#/");
   const mockEnabled = import.meta.env.VITE_USE_MOCK !== "false";
   const [scenario, setScenario] = useState<MockScenario>("happy-path");
+  const [connection, setConnection] = useState<ConnectionState>("connecting");
+
+  // The sidebar's connection line reflects real health checks, not the build mode.
+  useEffect(() => {
+    if (mockEnabled) return;
+    const client = createApiClient("happy-path");
+    let failures = 0;
+    return startPolling(async () => {
+      let ok = true;
+      try {
+        await client.getHealth();
+      } catch {
+        ok = false;
+      }
+      const next = nextConnection(failures, ok);
+      failures = next.failures;
+      setConnection(next.state);
+    }, 5000);
+  }, [mockEnabled]);
 
   useEffect(() => {
     const changeScenario = (event: Event) => {
@@ -237,35 +260,68 @@ function App() {
   }, []);
 
   const { route: activeRoute, id: routeId, query } = parseHash(hash);
+  const section = navSection(activeRoute);
+
+  // Old addresses (#/live, #/report, #/launch, ...) move to their new homes.
+  const redirect = redirectFor(activeRoute, routeId, query);
+  useEffect(() => {
+    if (redirect) window.location.replace(redirect);
+  }, [redirect]);
+
+  // "2 running" in the top bar answers "is my run still going?" from any page.
+  const [runningCount, setRunningCount] = useState(0);
+  useEffect(() => {
+    const client = createApiClient(scenario);
+    return startPolling(async () => {
+      try {
+        const list = await client.listRuns(50, 0);
+        setRunningCount(list.runs.filter((run) => run.state === "running").length);
+      } catch {
+        setRunningCount(0);
+      }
+    }, 5000);
+  }, [scenario]);
 
   const handleRunStarted = (run: RunCreated) => {
-    window.location.hash = `#/live/${encodeURIComponent(run.run_id)}`;
+    window.location.hash = runHref(run.run_id, "live");
   };
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <a className="brand" href="#/cluster" aria-label="p2p-sim home"><span className="brand-mark"><Network size={19} /></span><span>p2p<span className="brand-dot">.</span>sim</span></a>
-        <div className="sidebar-caption">SIMULATION CONTROL</div>
+        <a className="brand" href="#/" aria-label="p2p-sim home"><span className="brand-mark"><Network size={19} /></span><span>p2p<span className="brand-dot">.</span>sim</span></a>
         <nav className="primary-nav" aria-label="Primary navigation">
-          <a className={activeRoute === "cluster" ? "active" : ""} href="#/cluster"><Network size={17} /><span>Cluster</span></a>
-          <a className={activeRoute === "network" ? "active" : ""} href="#/network"><Share2 size={17} /><span>Network</span></a>
-          <a className={activeRoute === "attack" ? "active" : ""} href="#/attack"><ShieldAlert size={17} /><span>Attack</span></a>
-          <a className={activeRoute === "traffic" ? "active" : ""} href="#/traffic"><RadioTower size={17} /><span>Traffic</span></a>
-          <a className={activeRoute === "launch" ? "active" : ""} href="#/launch"><Activity size={17} /><span>Launch run</span></a>
+          <a className={section === "home" ? "active" : ""} aria-current={section === "home" ? "page" : undefined} href="#/"><House size={17} /><span>Home</span></a>
+          <a className={section === "new" ? "active" : ""} aria-current={section === "new" ? "page" : undefined} href="#/new"><Plus size={17} /><span>New run</span></a>
+          <a className={section === "runs" ? "active" : ""} aria-current={section === "runs" ? "page" : undefined} href="#/runs"><ListChecks size={17} /><span>Runs</span></a>
+          <a className={section === "cluster" ? "active" : ""} aria-current={section === "cluster" ? "page" : undefined} href="#/cluster"><Server size={17} /><span>Cluster</span></a>
         </nav>
-        <div className="sidebar-footer"><span className="connection-indicator" />{mockEnabled ? "Mock environment" : "Gateway connection"}<span className="version-tag">{mockEnabled ? "DEV" : "LIVE"}</span></div>
+        <div className="sidebar-footer" role="status">
+          <span className={`connection-indicator is-${mockEnabled ? "connected" : connection}`} aria-hidden="true" />
+          {mockEnabled ? "Mock environment" : CONNECTION_LABEL[connection]}
+          {mockEnabled && <span className="version-tag">DEV</span>}
+        </div>
       </aside>
       <main className="main-area">
-        <header className="topbar"><span>Node pool simulator harness</span><span className="topbar-right">{mockEnabled ? "LOCAL PREVIEW" : "GATEWAY"}</span></header>
-        {activeRoute === "cluster" ? <ClusterPage scenario={scenario} mockEnabled={mockEnabled} />
-          : activeRoute === "launch" ? <LaunchPage key={query.get("resubmit") ?? "new"} scenario={scenario} onStarted={handleRunStarted} resubmitRunId={query.get("resubmit")} />
-          : activeRoute === "network" ? <NetworkPage scenario={scenario} />
-          : activeRoute === "attack" ? <AttackPage scenario={scenario} />
-          : activeRoute === "traffic" ? <TrafficPage scenario={scenario} mockEnabled={mockEnabled} />
-          : activeRoute === "live" && routeId ? <LivePage runId={routeId} scenario={scenario} mockEnabled={mockEnabled} />
-          : activeRoute === "report" && routeId ? <ReportPage runId={routeId} scenario={scenario} />
-          : <section className="page-content"><EmptyState icon={<CircleHelp size={22} />} title="Page not found"><a href="#/cluster">Return to Cluster</a></EmptyState></section>}
+        <header className="topbar">
+          <span>Distributed simulation on a pool of nodes</span>
+          {runningCount > 0
+            ? <a className="running-chip" href="#/runs?state=running"><span className="running-dot" aria-hidden="true" />{runningCount} running</a>
+            : <span className="topbar-right">{mockEnabled ? "LOCAL PREVIEW" : "Idle"}</span>}
+        </header>
+        <PageErrorBoundary key={`${activeRoute}/${routeId ?? ""}`}>
+        {redirect ? <section className="page-content"><LoadingState>Opening</LoadingState></section>
+          : activeRoute === "home" ? <HomePage scenario={scenario} />
+          : activeRoute === "new" && !routeId ? <NewRunPage />
+          : activeRoute === "new" && routeId === "queue" ? <LaunchPage key={query.get("resubmit") ?? "new"} scenario={scenario} onStarted={handleRunStarted} resubmitRunId={query.get("resubmit")} />
+          : activeRoute === "new" && routeId === "network" ? <NetworkPage scenario={scenario} focus={query.get("focus")} />
+          : activeRoute === "new" && routeId === "attack" ? <AttackPage scenario={scenario} />
+          : activeRoute === "sandbox" && routeId === "queue" ? <TrafficPage scenario={scenario} mockEnabled={mockEnabled} />
+          : activeRoute === "runs" && !routeId ? <RunsPage scenario={scenario} filterState={query.get("state")} />
+          : activeRoute === "runs" && routeId ? <RunDetailPage runId={routeId} tab={query.get("tab") === "live" ? "live" : query.get("tab") === "results" ? "results" : null} scenario={scenario} mockEnabled={mockEnabled} />
+          : activeRoute === "cluster" ? <ClusterPage scenario={scenario} mockEnabled={mockEnabled} />
+          : <section className="page-content"><EmptyState icon={<CircleHelp size={22} />} title="There is no page at this address"><span>It may be from an older version of the app.</span><a href="#/">Go to Home</a><a href="#/runs">See all runs</a></EmptyState></section>}
+        </PageErrorBoundary>
       </main>
     </div>
   );

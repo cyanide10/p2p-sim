@@ -207,9 +207,9 @@ export function LaunchPage({
     <section className="page-content launch-content" aria-labelledby="launch-heading">
       <PageHeading
         id="launch-heading"
-        eyebrow="NEW SIMULATION"
-        title="Launch run"
-        lede="Configure an independent replication batch and choose its coordinating node."
+        eyebrow="NEW RUN"
+        title="Queue batch"
+        lede="Run a single-server queue many times across your nodes and compare the averages with queueing theory."
       />
 
       {resubmitOf && (

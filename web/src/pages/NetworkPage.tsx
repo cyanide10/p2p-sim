@@ -17,7 +17,13 @@ import { loadSavedNetwork, saveNetworkScenario } from "../lib/networkStorage";
 
 const patternLabel: Record<FlowPattern["type"], string> = { constant: "Steady", schedule: "Rate schedule", onoff: "Bursty on/off" };
 
-export function NetworkPage({ scenario: mockScenario }: { scenario: MockScenario }) {
+export function NetworkPage({ scenario: mockScenario, focus }: { scenario: MockScenario; focus?: string | null }) {
+  // #/new/network?focus=split opens with the "split across nodes" panel in view.
+  useEffect(() => {
+    if (focus !== "split") return;
+    const timer = window.setTimeout(() => document.getElementById("pdes-launch-heading")?.scrollIntoView({ behavior: "smooth", block: "start" }), 300);
+    return () => window.clearTimeout(timer);
+  }, [focus]);
   const api = useMemo(() => createApiClient(mockScenario), [mockScenario]);
   const [sc, setSc] = useState<Scenario>(loadSavedNetwork);
   const [tool, setTool] = useState<Tool>("select");
@@ -38,7 +44,9 @@ export function NetworkPage({ scenario: mockScenario }: { scenario: MockScenario
   });
   const [view, setView] = useState<"edit" | "live">("edit");
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const [notice, setNotice] = useState<{ kind: "error" | "info"; text: string } | null>(null);
+  // `at` says which control raised the notice, so it renders next to that
+  // control instead of at the top of a long page.
+  const [notice, setNotice] = useState<{ kind: "error" | "info"; text: string; at?: "pdes" } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   // Flow and failure rows stay collapsed to a one-line summary; one opens at a time for editing.
   const [openFlow, setOpenFlow] = useState<string | null>(null);
@@ -150,7 +158,7 @@ export function NetworkPage({ scenario: mockScenario }: { scenario: MockScenario
     setNotice(null);
     try {
       const created = await api.createNetworkRun(coordinator, toWire(sc), copies, seed);
-      window.location.hash = `#/live/${encodeURIComponent(created.run_id)}`;
+      window.location.hash = `#/runs/${encodeURIComponent(created.run_id)}?tab=live`;
     } catch (cause) {
       const busy = cause instanceof ApiError && cause.status === 409;
       setNotice({ kind: "error", text: busy ? `${coordinator} is already coordinating a run; pick another coordinator or wait.` : cause instanceof Error ? cause.message : "Could not start the run." });
@@ -165,9 +173,9 @@ export function NetworkPage({ scenario: mockScenario }: { scenario: MockScenario
       setSc(generated);
       setParts(Math.max(1, Math.min(pool.filter((node) => node.healthy).length, generated.nodes.filter((node) => node.kind === "router").length)));
       setSelected(null);
-      setNotice({ kind: "info", text: `Generated a ${grid.topology} with ${generated.nodes.length} nodes and ${generated.flows.length} seeded flows.` });
+      setNotice({ kind: "info", at: "pdes", text: `Generated a ${grid.topology} with ${generated.nodes.length} nodes and ${generated.flows.length} seeded flows.` });
     } catch (cause) {
-      setNotice({ kind: "error", text: cause instanceof Error ? cause.message : "Could not generate this topology." });
+      setNotice({ kind: "error", at: "pdes", text: cause instanceof Error ? cause.message : "Could not generate this topology." });
     }
   };
 
@@ -179,7 +187,7 @@ export function NetworkPage({ scenario: mockScenario }: { scenario: MockScenario
       const plan = await api.planPDES(coordinator, toWire(sc), parts);
       setPartitionPlan(plan);
     } catch (cause) {
-      setNotice({ kind: "error", text: cause instanceof Error ? cause.message : "Could not plan partitions." });
+      setNotice({ kind: "error", at: "pdes", text: cause instanceof Error ? cause.message : "Could not plan partitions." });
     } finally {
       setPlanning(false);
     }
@@ -191,9 +199,9 @@ export function NetworkPage({ scenario: mockScenario }: { scenario: MockScenario
     setNotice(null);
     try {
       const created = await api.createPDESRun(coordinator, toWire(sc), parts, seed, baseline);
-      window.location.hash = `#/live/${encodeURIComponent(created.run_id)}`;
+      window.location.hash = `#/runs/${encodeURIComponent(created.run_id)}?tab=live`;
     } catch (cause) {
-      setNotice({ kind: "error", text: cause instanceof Error ? cause.message : "Could not start the partitioned run." });
+      setNotice({ kind: "error", at: "pdes", text: cause instanceof Error ? cause.message : "Could not start the partitioned run." });
     } finally {
       setSubmitting(false);
     }
@@ -236,12 +244,12 @@ export function NetworkPage({ scenario: mockScenario }: { scenario: MockScenario
     <section className="page-content network-content" aria-labelledby="network-heading">
       <PageHeading
         id="network-heading"
-        eyebrow="NETWORK LAB"
+        eyebrow="NEW RUN"
         title="Network"
         lede="Draw a network, give it traffic that changes over time and failures, then watch it live or run many copies across your nodes."
       />
 
-      {notice && <Notice kind={notice.kind} >{notice.kind === "error" ? <TriangleAlert size={15} /> : null}{notice.text}</Notice>}
+      {notice && notice.at === undefined && <Notice kind={notice.kind} >{notice.kind === "error" ? <TriangleAlert size={15} /> : null}{notice.text}</Notice>}
 
       <div className="net-runbar">
         <div className="net-run-group">
@@ -421,6 +429,7 @@ export function NetworkPage({ scenario: mockScenario }: { scenario: MockScenario
         onPreview={() => void previewPartitions()}
         onRun={() => void runPDES()}
         offeredPackets={offeredPackets(sc)}
+        notice={notice?.at === "pdes" ? <Notice kind={notice.kind}>{notice.kind === "error" ? <TriangleAlert size={15} /> : null}{notice.text}</Notice> : null}
       />
     </section>
   );

@@ -13,6 +13,7 @@ import { ReportHeader } from "../components/ReportHeader";
 function isNetworkReport(report: RunReport): report is NetworkReport {
   return "kind" in report && report.kind === "network";
 }
+import { verdictSentence } from "../lib/verdict";
 import { describeQueueLoad, formatDuration, formatNumber, formatPercent, formatSpeedup } from "../lib/format";
 
 const SMALL_SAMPLE = 30;
@@ -30,9 +31,9 @@ function MetricCard({ title, symbol, metric, informational }: { title: string; s
           <p className={`metric-verdict check ${ok ? "check-ok" : "check-bad"}`}>
             {ok ? <Check size={13} /> : <CircleX size={13} />}
             <span>
-              {metric.within_tolerance ? "Within tolerance" : "Outside tolerance"}
+              {metric.within_tolerance ? "Within the allowed error" : "Outside the allowed error"}
               {" · "}
-              {metric.theoretical_in_ci ? "theory in CI" : "theory outside CI"}
+              {metric.theoretical_in_ci ? "theory inside the 95% range" : "theory outside the 95% range"}
             </span>
           </p>
           <details className="metric-details">
@@ -96,8 +97,8 @@ export function ReportPage({ runId, scenario }: { runId: string; scenario: MockS
         >
           <span>{error.message}</span>
           {lost
-            ? <a href={`#/launch?resubmit=${encodeURIComponent(runId)}`}><RotateCcw size={14} /> Resubmit with the same base seed</a>
-            : <a href={`#/live/${encodeURIComponent(runId)}`}>Open live view</a>}
+            ? <a href={`#/new/queue?resubmit=${encodeURIComponent(runId)}`}><RotateCcw size={14} /> Resubmit with the same base seed</a>
+            : <a href={`#/runs/${encodeURIComponent(runId)}?tab=live`}>Open live view</a>}
         </EmptyState>
       </section>
     );
@@ -141,7 +142,6 @@ export function ReportPage({ runId, scenario }: { runId: string; scenario: MockS
         coordinator={report.coordinator}
         seed={report.base_seed}
         actions={<>
-          <a className="ghost-button" href={`#/live/${encodeURIComponent(runId)}`}><Activity size={15} />Live view</a>
           <CopyJsonButton value={report} label="Copy as JSON" />
         </>}
       />
@@ -159,11 +159,12 @@ export function ReportPage({ runId, scenario }: { runId: string; scenario: MockS
         <div>
           <p className="eyebrow">VERDICT</p>
           <strong className="verdict-word">{report.verdict}</strong>
-          <p>{report.verdict_detail}</p>
+          <p>{verdictSentence(report)}</p>
+          {report.verdict_detail && <details className="verdict-detail"><summary>Technical detail</summary><code>{report.verdict_detail}</code></details>}
         </div>
       </div>
 
-      <SectionTitle title="Metrics vs M/M/1 theory" note="Dot: mean · whisker: 95% CI · dashed line: theory · band: tolerance" />
+      <SectionTitle title="Metrics vs M/M/1 theory" note="Dot = average · whisker = 95% range for the average · dashed line = theory · band = allowed error" />
       <div className="metric-grid">
         <MetricCard title="Mean time in system" symbol="W" metric={report.mean_wait_time} />
         <MetricCard title="Mean number in system" symbol="L" metric={report.mean_queue_length} />
