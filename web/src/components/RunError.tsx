@@ -5,7 +5,7 @@ export function RunError({ title, raw, fallback }: { title: string; raw?: string
   return (
     <span className="run-error">
       <strong>{title}</strong> {raw ? explainRunError(raw) : fallback ?? explainRunError(raw)}
-      {raw && <details className="verdict-detail"><summary>Technical detail</summary><code>{raw}</code></details>}
+      {raw && <details className="tech-detail"><summary>Technical detail</summary><code>{raw}</code></details>}
     </span>
   );
 }

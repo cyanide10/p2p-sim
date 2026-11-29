@@ -27,15 +27,15 @@ export function PartitionTimingList({
               <span className="partition-time-wait" style={{ width: `${widths.wait}%` }} />
             </div>
             <span>
-              {row.compute.toFixed(2)}s / {row.wait.toFixed(2)}s
-              {messagesDetail && <> · {row.messages.toLocaleString()} msgs · {(row.bytes / 1024).toFixed(1)} KiB</>}
+              <strong>{row.compute.toFixed(2)} s</strong> computing, {row.wait.toFixed(2)} s waiting
+              {messagesDetail && <><br />{row.messages.toLocaleString()} messages, {(row.bytes / 1024).toFixed(1)} KiB</>}
             </span>
           </div>
         );
       })}
-      {!breakdown.rows.length && <p className="muted">Partition timing will appear after the first coordination window.</p>}
+      {!breakdown.rows.length && <p className="quiet-line">Each node's timing appears after the first window.</p>}
       {legend && (
-        <p className="partition-legend"><i className="partition-time-compute peer-0" /> Compute <i className="partition-time-wait" /> Barrier wait · {breakdown.totalCompute.toFixed(2)}s total compute / {breakdown.totalWait.toFixed(2)}s total wait</p>
+        <p className="partition-legend"><i className="partition-time-compute peer-0" />Computing <i className="partition-time-wait" />Waiting at the barrier <span>{breakdown.totalCompute.toFixed(2)} s computing and {breakdown.totalWait.toFixed(2)} s waiting in all</span></p>
       )}
     </div>
   );

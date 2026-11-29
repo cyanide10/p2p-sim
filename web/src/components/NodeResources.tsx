@@ -57,7 +57,7 @@ export function NodeResources({ usage, cpuHistory }: { usage: Usage; cpuHistory:
         percent={cpu ? cpu.percent : null}
         title={cpu ? `Averaged over the last 2 seconds. docker stats shows this as ${(cpu.cores_used * 100).toFixed(0)}% (100% = one core)` : "Waiting for the node's second reading"}
       >
-        {cpu ? <><strong>{cpu.cores_used.toFixed(2)} cores</strong> · {cpu.percent.toFixed(0)}% of {cpu.cores}</> : "--"}
+        {cpu ? <><strong>{cpu.cores_used.toFixed(2)} cores</strong>, {cpu.percent.toFixed(0)}% of {cpu.cores}</> : "--"}
         {cpuHistory.length > 1 && (
           <svg className="usage-spark" viewBox={`0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`} width={SPARK_WIDTH} height={SPARK_HEIGHT} role="img" aria-label="CPU over the last two minutes, scaled to its own peak">
             <polyline points={sparklinePoints(cpuHistory, SPARK_WIDTH, SPARK_HEIGHT)} />
@@ -71,7 +71,7 @@ export function NodeResources({ usage, cpuHistory }: { usage: Usage; cpuHistory:
 
       <div className="usage-fact" title="Network transfer rate over the last 2 seconds, all interfaces except loopback">
         <dt>Network</dt>
-        <dd>{net ? <>↓ {formatRate(net.rx_bytes_per_sec)} · ↑ {formatRate(net.tx_bytes_per_sec)}</> : "--"}</dd>
+        <dd>{net ? <>↓ {formatRate(net.rx_bytes_per_sec)}, ↑ {formatRate(net.tx_bytes_per_sec)}</> : "--"}</dd>
       </div>
 
       {pids !== null && (

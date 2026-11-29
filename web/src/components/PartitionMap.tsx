@@ -28,20 +28,20 @@ export function PartitionMap({ scenario, plan, participants, load, cutTraffic = 
           <li key={owner.part}>
             <i className={`partition-swatch partition-${owner.part % 6}`} aria-hidden="true" />
             <strong>{owner.node}</strong>
-            <span>{owner.routers} router{owner.routers === 1 ? "" : "s"} · {owner.hosts} host{owner.hosts === 1 ? "" : "s"}</span>
+            <span>{owner.routers} router{owner.routers === 1 ? "" : "s"}, {owner.hosts} host{owner.hosts === 1 ? "" : "s"}</span>
           </li>
         ))}
         <li className="partition-owners-cut">
           <i className="partition-cut-swatch" aria-hidden="true" />
-          <span>{plan.cut_links.length} link{plan.cut_links.length === 1 ? "" : "s"} between nodes{crossed ? ` · ${crossed.toLocaleString()} packets crossed` : ""}</span>
+          <span>{plan.cut_links.length} link{plan.cut_links.length === 1 ? "" : "s"} between nodes{crossed ? `, ${crossed.toLocaleString()} packets handed over` : ""}</span>
         </li>
       </ul>
-      {load && <div className="net-heat-legend" aria-hidden="true"><span>0%</span><i /><span>100% load</span></div>}
-      <div className="net-canvas net-canvas-report">
+      <div className="board net-board">
         <TopologyCanvas scenario={scenario} mode="heat" heat={heat.links} routerHeat={heat.routers}
           partitionAssignment={plan.assignment} cutLinks={plan.cut_links} />
       </div>
-      {caption && <p className="pdes-plan-note">{caption}</p>}
+      {load && <div className="heat-legend" aria-hidden="true"><span>Idle</span><i /><span>Saturated</span></div>}
+      {caption && <p className="panel-note">{caption}</p>}
     </div>
   );
 }

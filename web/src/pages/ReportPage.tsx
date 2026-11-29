@@ -1,4 +1,3 @@
-import { Activity, Check, CircleCheck, CircleX, History, RotateCcw, TriangleAlert, Unplug } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, createApiClient } from "../api/client";
 import type { MetricComparison, MockScenario, NetworkReport, NodeReport, RunRecord, RunReport } from "../api/types";
@@ -7,47 +6,54 @@ import { PDESReportView } from "./PDESReport";
 import { AttackReportView } from "./AttackReport";
 import { MetricDotWhisker } from "../components/charts/DotWhisker";
 import { CopyJsonButton } from "../components/CopyJsonButton";
-import { EmptyState, LoadingState, Notice, PanelTitle, SectionTitle, StatStrip } from "../components/PagePrimitives";
-import { ReportHeader } from "../components/ReportHeader";
+import { EmptyState, LoadingState, Notice, SectionTitle } from "../components/PagePrimitives";
+import { ReportToolbar } from "../components/ReportHeader";
+import { Fact, Facts, Lamp, SeedPlate, ASPECT_WORD, SignalHead, aspectFor } from "../components/Signals";
+import { WorkPerNode } from "../components/WorkPerNode";
+import { runHref } from "../lib/routes";
+
+import { verdictSentence } from "../lib/verdict";
+import { formatDuration, formatNumber, formatPercent, formatSpeedup } from "../lib/format";
 
 function isNetworkReport(report: RunReport): report is NetworkReport {
   return "kind" in report && report.kind === "network";
 }
-import { verdictSentence } from "../lib/verdict";
-import { describeQueueLoad, formatDuration, formatNumber, formatPercent, formatSpeedup } from "../lib/format";
 
 const SMALL_SAMPLE = 30;
 
-function MetricCard({ title, symbol, metric, informational }: { title: string; symbol: string; metric: MetricComparison | null; informational?: boolean }) {
+function MetricColumn({ title, symbol, metric, informational }: { title: string; symbol: string; metric: MetricComparison | null; informational?: boolean }) {
   const ok = metric ? metric.within_tolerance && metric.theoretical_in_ci : false;
   return (
-    <article className="metric-card">
-      <header>
-        <div><h3>{title}</h3><span>vs theoretical {symbol}{informational ? " · informational" : ""}</span></div>
+    <article className="metric">
+      <header className="metric-head">
+        <h3>{title}</h3>
+        <span className="metric-symbol">{symbol}</span>
       </header>
       {metric ? (
         <>
-          <MetricDotWhisker metric={metric} label={title} />
-          <p className={`metric-verdict check ${ok ? "check-ok" : "check-bad"}`}>
-            {ok ? <Check size={13} /> : <CircleX size={13} />}
-            <span>
-              {metric.within_tolerance ? "Within the allowed error" : "Outside the allowed error"}
-              {" · "}
-              {metric.theoretical_in_ci ? "theory inside the 95% range" : "theory outside the 95% range"}
-            </span>
+          <p className="metric-figure">
+            <strong>{formatNumber(metric.mean, 3)}</strong>
+            <span>measured, against {formatNumber(metric.theoretical, 3)} predicted</span>
           </p>
+          <MetricDotWhisker metric={metric} label={title} />
+          {informational
+            ? <p className="metric-check"><Lamp tone="off" />Shown for reference; not part of the verdict</p>
+            : <p className={`metric-check${ok ? " is-ok" : " is-bad"}`}>
+              <Lamp tone={ok ? "clear" : "danger"} />
+              {metric.within_tolerance ? `${metric.rel_error_pct.toFixed(1)}% off, inside the ${metric.tolerance_pct}% allowed` : `${metric.rel_error_pct.toFixed(1)}% off, more than the ${metric.tolerance_pct}% allowed`}
+              {metric.theoretical_in_ci ? "; theory is inside the 95% range" : "; theory is outside the 95% range"}
+            </p>}
           <details className="metric-details">
             <summary>All numbers</summary>
-            <dl className="metric-numbers">
-              <div><dt>Mean</dt><dd>{formatNumber(metric.mean)}</dd></div>
-              <div><dt>Theoretical</dt><dd>{formatNumber(metric.theoretical)}</dd></div>
-              <div><dt>95% CI</dt><dd>{formatNumber(metric.ci95_low)} – {formatNumber(metric.ci95_high)}</dd></div>
-              <div><dt>Std. dev.</dt><dd>{formatNumber(metric.stddev)}</dd></div>
-              <div><dt>n</dt><dd>{metric.n}</dd></div>
+            <dl className="number-list">
+              <div><dt>Average over {metric.n} runs</dt><dd>{formatNumber(metric.mean)}</dd></div>
+              <div><dt>Predicted by M/M/1</dt><dd>{formatNumber(metric.theoretical)}</dd></div>
+              <div><dt>95% range for the average</dt><dd>{formatNumber(metric.ci95_low)} to {formatNumber(metric.ci95_high)}</dd></div>
+              <div><dt>Standard deviation</dt><dd>{formatNumber(metric.stddev)}</dd></div>
             </dl>
           </details>
         </>
-      ) : <p className="metric-empty">Needs at least two completed replications.</p>}
+      ) : <p className="quiet-line">Needs at least two finished replications.</p>}
     </article>
   );
 }
@@ -55,11 +61,11 @@ function MetricCard({ title, symbol, metric, informational }: { title: string; s
 function SerialMatch({ report }: { report: NodeReport }) {
   const match = report.timing.serial_results_match_distributed;
   if (match === undefined) {
-    return <div className="serial-match serial-none"><span>Serial check</span><strong>{report.timing.serial_note ?? "Not run"}</strong></div>;
+    return <p className="check-line"><Lamp tone="off" />{report.timing.serial_note ?? "The one-node check was not run for this batch."}</p>;
   }
   return match
-    ? <div className="serial-match serial-ok"><CircleCheck size={18} /><span>Serial and distributed results are identical, seed for seed.</span></div>
-    : <div className="serial-match serial-bad" role="alert"><TriangleAlert size={20} /><span><strong>Serial results do not match distributed results.</strong> The same seeds produced different statistics, so results are not reproducible across nodes. Investigate before trusting this batch.</span></div>;
+    ? <p className="check-line is-ok"><Lamp tone="clear" />The same seeds on one node gave identical results, replication for replication.</p>
+    : <div className="signal-banner signal-banner--danger" role="alert"><strong>The one-node results differ from the distributed results.</strong><p>The same seeds produced different numbers, so these results do not reproduce across nodes. Investigate before trusting this batch.</p></div>;
 }
 
 export function ReportPage({ runId, scenario }: { runId: string; scenario: MockScenario }) {
@@ -80,7 +86,7 @@ export function ReportPage({ runId, scenario }: { runId: string; scenario: MockS
       if (active) setReport(nextReport);
     }).catch((cause: unknown) => {
       if (active) setError({
-        message: cause instanceof Error ? cause.message : "Unable to load the report.",
+        message: cause instanceof Error ? cause.message : "Could not load the report.",
         status: cause instanceof ApiError ? cause.status : null,
       });
     });
@@ -90,155 +96,108 @@ export function ReportPage({ runId, scenario }: { runId: string; scenario: MockS
   if (error) {
     const lost = record?.state === "coordinator_lost";
     return (
-      <section className="page-content">
-        <EmptyState
-          icon={lost ? <Unplug size={22} /> : <CircleX size={22} />}
-          title={error.status === 404 ? "Run not found" : lost ? "No report: the coordinator was lost" : "Report unavailable"}
-        >
-          <span>{error.message}</span>
-          {lost
-            ? <a href={`#/new/queue?resubmit=${encodeURIComponent(runId)}`}><RotateCcw size={14} /> Resubmit with the same base seed</a>
-            : <a href={`#/runs/${encodeURIComponent(runId)}?tab=live`}>Open live view</a>}
-        </EmptyState>
-      </section>
+      <EmptyState title={error.status === 404 ? "This run is not on record" : lost ? "No report: the coordinator was lost" : "The report could not be loaded"}>
+        <span>{lost ? "The report lived on the coordinating node, which stopped answering. The seed still reproduces the run." : error.message}</span>
+        {lost
+          ? <a href={`#/new/queue?resubmit=${encodeURIComponent(runId)}`}>Run again with the same seed</a>
+          : <a href={runHref(runId, "live")}>Open the live view</a>}
+      </EmptyState>
     );
   }
-  if (!report) {
-    return <section className="page-content"><LoadingState>Loading report</LoadingState></section>;
-  }
+  if (!report) return <LoadingState>Loading the report</LoadingState>;
 
-  if (isNetworkReport(report)) {
-    return <NetworkReportView report={report} runId={runId} api={api} />;
-  }
-  if ("kind" in report && report.kind === "pdes") {
-    return <PDESReportView report={report} runId={runId} api={api} />;
-  }
-  if ("kind" in report && report.kind === "attack") {
-    return <AttackReportView report={report} runId={runId} />;
-  }
+  if (isNetworkReport(report)) return <NetworkReportView report={report} runId={runId} api={api} />;
+  if ("kind" in report && report.kind === "pdes") return <PDESReportView report={report} runId={runId} api={api} />;
+  if ("kind" in report && report.kind === "attack") return <AttackReportView report={report} runId={runId} />;
+
   const n = report.mean_wait_time?.n ?? report.tasks.complete;
-  const peerCounts = Object.entries(report.tasks_per_peer).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
-  const maxPeer = Math.max(1, ...peerCounts.map(([, count]) => count));
-  const totalDone = peerCounts.reduce((sum, [, count]) => sum + count, 0);
-  const verdictClass = report.verdict === "PASS" ? "verdict-pass" : report.verdict === "FAIL" ? "verdict-fail" : "verdict-pending";
+  const verdictTone = report.verdict === "PASS" ? "clear" : report.verdict === "FAIL" ? "danger" : "active";
+  const verdictWord = report.verdict === "PASS" ? "Matches theory" : report.verdict === "FAIL" ? "Does not match theory" : "Still running";
   const warnings: ReactNode[] = [];
-  if (report.stale) {
-    warnings.push(<><History size={15} />Stored snapshot: the coordinator is unavailable, so this report may be out of date.</>);
-  }
-  if (report.verdict === "PENDING") {
-    warnings.push(<>The batch is still running. Statistics are provisional.</>);
-  }
-  if (n < SMALL_SAMPLE) {
-    warnings.push(<><TriangleAlert size={15} />Only {n} replications completed. The normal-approximation 95% CI is only reliable for n ≥ {SMALL_SAMPLE}.</>);
-  }
+  if (report.stale) warnings.push(<>This is a stored snapshot: the coordinator is unavailable, so the report may be out of date.</>);
+  if (report.verdict === "PENDING") warnings.push(<>The batch is still running, so these numbers will change.</>);
+  if (n < SMALL_SAMPLE) warnings.push(<>Only {n} replications finished. The 95% ranges here assume at least {SMALL_SAMPLE}, so read them loosely.</>);
+  const rho = report.theoretical.rho;
 
   return (
-    <section className="page-content" aria-labelledby="report-heading">
-      <ReportHeader
-        id="report-heading"
-        eyebrow="BATCH REPORT"
-        title="Report"
-        batchId={report.batch_id}
-        coordinator={report.coordinator}
-        seed={report.base_seed}
-        actions={<>
-          <CopyJsonButton value={report} label="Copy as JSON" />
-        </>}
-      />
+    <div className="report">
+      <ReportToolbar actions={<CopyJsonButton value={report} label="Copy report as JSON" />}>
+        {n.toLocaleString()} independent replications of one M/M/1 queue, averaged and compared with the formula.
+      </ReportToolbar>
 
       {warnings.length > 0 && (
         <Notice kind="warning" className="notice-list-notice">
-          <ul className="notice-list">
-            {warnings.map((warning, index) => <li key={index}>{warning}</li>)}
-          </ul>
+          <ul className="notice-list">{warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
         </Notice>
       )}
 
-      <div className={`verdict-card ${verdictClass}`}>
-        <div className="verdict-mark">{report.verdict === "PASS" ? <CircleCheck size={30} /> : report.verdict === "FAIL" ? <CircleX size={30} /> : <Activity size={30} />}</div>
+      <section className={`verdict verdict--${verdictTone}`} aria-labelledby="verdict-word">
+        <SignalHead aspect={aspectFor(verdictTone)} flashing={report.verdict === "PENDING"} label={`Signal: ${ASPECT_WORD[aspectFor(verdictTone)]}`} />
         <div>
-          <p className="eyebrow">VERDICT</p>
-          <strong className="verdict-word">{report.verdict}</strong>
-          <p>{verdictSentence(report)}</p>
-          {report.verdict_detail && <details className="verdict-detail"><summary>Technical detail</summary><code>{report.verdict_detail}</code></details>}
+          <h2 id="verdict-word" className="verdict-word">{verdictWord}</h2>
+          <p>{verdictSentence(report).replace(/^(Matches|Does not match) queueing theory\.\s*/, "")}</p>
+          {report.verdict_detail && <details className="tech-detail"><summary>Technical detail</summary><code>{report.verdict_detail}</code></details>}
         </div>
-      </div>
+      </section>
 
-      <SectionTitle title="Metrics vs M/M/1 theory" note="Dot = average · whisker = 95% range for the average · dashed line = theory · band = allowed error" />
-      <div className="metric-grid">
-        <MetricCard title="Mean time in system" symbol="W" metric={report.mean_wait_time} />
-        <MetricCard title="Mean number in system" symbol="L" metric={report.mean_queue_length} />
-        <MetricCard title="Utilization" symbol="ρ" metric={report.utilization} informational />
+      <SectionTitle title="Measured against the formula" note="Dot: average over all runs. Whiskers: 95% range for that average. Line: the prediction. Band: the error allowed." />
+      <div className="metric-row">
+        {report.mean_wait_time && <MetricColumn title="Time in system" symbol="W = 1 / (μ − λ)" metric={report.mean_wait_time} />}
+        {report.mean_queue_length && <MetricColumn title="Number in system" symbol="L = ρ / (1 − ρ)" metric={report.mean_queue_length} />}
+        {report.utilization && <MetricColumn title="Server busy" symbol="ρ = λ / μ" metric={report.utilization} informational />}
       </div>
 
       <div className="report-columns">
-        <div className="panel">
-          <PanelTitle title="Tasks per node" note="Completed results" />
-          {peerCounts.length === 0 ? <p className="metric-empty">No completed results yet.</p> : (
-            <ul className="peer-bars">
-              {peerCounts.map(([peer, count]) => (
-                <li key={peer}>
-                  <span className="peer-name">{peer}</span>
-                  <span className="peer-bar"><i style={{ width: `${(count / maxPeer) * 100}%` }} /></span>
-                  <span className="peer-count">{count}<small> · {((count / totalDone) * 100).toFixed(0)}%</small></span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="panel-note">{report.timing.distributed_peers} nodes in the pool · {report.tasks.failed_attempts} failed attempt(s) retried · {report.tasks.failed} permanently failed</p>
-        </div>
-
-        <div className="panel">
-          <PanelTitle title="Timing" note="Distributed vs serial" />
-          <div className="speedup"><span>Speedup</span><strong>{formatSpeedup(report.timing.speedup)}</strong></div>
-          <dl className="timing-list">
-            <div><dt>Distributed wall clock</dt><dd>{formatDuration(report.timing.distributed_wall_clock_seconds)}</dd></div>
-            <div><dt>Serial wall clock{report.timing.serial_peer ? ` (${report.timing.serial_peer})` : ""}</dt><dd>{formatDuration(report.timing.serial_wall_clock_seconds)}</dd></div>
-            <div><dt>Sum of replication runtimes</dt><dd>{formatDuration(report.timing.sum_replication_runtime_seconds)}</dd></div>
+        <section aria-label="Work per node">
+          <SectionTitle title="Work per node" note="Replications each node finished" />
+          <WorkPerNode counts={report.tasks_per_peer}
+            note={`${report.timing.distributed_peers} nodes in the pool. ${report.tasks.failed_attempts} failed attempts were retried on another node; ${report.tasks.failed} replications failed for good.`} />
+        </section>
+        <section aria-label="Timing">
+          <SectionTitle title="Time taken" note="Across the pool, and on one node" />
+          <p className="big-figure big-figure--speed">
+            <strong>{formatSpeedup(report.timing.speedup)}</strong>
+            <span>{report.timing.speedup ? "faster than one node" : "speedup needs the one-node check"}</span>
+          </p>
+          <dl className="number-list">
+            <div><dt>Across the pool</dt><dd>{formatDuration(report.timing.distributed_wall_clock_seconds)}</dd></div>
+            <div><dt>On {report.timing.serial_peer ?? "one node"} alone</dt><dd>{formatDuration(report.timing.serial_wall_clock_seconds)}</dd></div>
+            <div><dt>All replication runtimes added up</dt><dd>{formatDuration(report.timing.sum_replication_runtime_seconds)}</dd></div>
           </dl>
           <SerialMatch report={report} />
-        </div>
+        </section>
       </div>
 
       {report.failed_tasks.length > 0 && (
         <>
-          <SectionTitle title="Permanently failed tasks" note={report.failed_tasks.length} />
-          <div className="matrix-frame">
+          <SectionTitle title="Replications that failed for good" note={`${report.failed_tasks.length}`} />
+          <div className="table-frame">
             <table className="data-table">
               <thead><tr><th scope="col">Task</th><th scope="col">Seed</th><th scope="col">Attempts</th><th scope="col">Last error</th></tr></thead>
-              <tbody>{report.failed_tasks.map((task) => <tr key={task.task_id}><td>{task.task_id}</td><td>{task.seed}</td><td>{task.attempts}</td><td>{task.error}</td></tr>)}</tbody>
+              <tbody>{report.failed_tasks.map((task) => <tr key={task.task_id}><td>{task.task_id}</td><td><code className="code-id">{task.seed}</code></td><td>{task.attempts}</td><td>{task.error}</td></tr>)}</tbody>
             </table>
           </div>
         </>
       )}
 
-      <SectionTitle title="Parameters" />
-      <p className="params-summary">{describeQueueLoad(report.params.lambda, report.params.mu, report.theoretical.rho)}</p>
-      <StatStrip
-        variant="meta"
-        className="params-strip"
-        items={[
-          { label: "Simulation time", value: report.params.sim_time },
-          { label: "Warmup", value: report.params.warmup_time },
-          { label: "Replications", value: report.replications_requested },
-          { label: "Base seed", value: report.base_seed },
-          { label: "Tolerance", value: formatPercent(report.tolerance_pct, 0) },
-        ]}
-      />
-      <details className="params-details">
-        <summary>Raw parameters</summary>
-        <StatStrip
-          variant="meta"
-          className="params-strip"
-          items={[
-            { label: "λ (arrival rate)", value: report.params.lambda },
-            { label: "μ (service rate)", value: report.params.mu },
-            { label: "ρ (utilisation)", value: formatNumber(report.theoretical.rho, 3) },
-            { label: "CI method", value: report.ci_method, wide: true },
-            { label: "Seed scheme", value: report.seed_scheme, wide: true },
-          ]}
-        />
+      <SectionTitle title="Settings" note="Everything needed to run this again" />
+      <Facts className="facts--grid">
+        <Fact label="Arrival rate λ">{report.params.lambda}</Fact>
+        <Fact label="Service rate μ">{report.params.mu}</Fact>
+        <Fact label="Load ρ">{Number.isFinite(rho) ? `${(rho * 100).toFixed(0)}%` : "--"}</Fact>
+        <Fact label="Simulated time">{report.params.sim_time}</Fact>
+        <Fact label="Warm-up discarded">{report.params.warmup_time}</Fact>
+        <Fact label="Replications">{report.replications_requested}</Fact>
+        <Fact label="Error allowed">{formatPercent(report.tolerance_pct, 0)}</Fact>
+        <Fact label="Seeds"><SeedPlate seed={report.base_seed} label="From" /></Fact>
+      </Facts>
+      <details className="tech-detail">
+        <summary>Method</summary>
+        <dl className="number-list">
+          <div><dt>Confidence interval</dt><dd>{report.ci_method}</dd></div>
+          <div><dt>Seed scheme</dt><dd>{report.seed_scheme}</dd></div>
+        </dl>
       </details>
-    </section>
+    </div>
   );
 }

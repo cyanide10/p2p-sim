@@ -126,8 +126,8 @@ export function TopologyCanvas(props: Props) {
             {isSel && <line className="topo-link-halo" x1={a.x} y1={a.y} x2={b.x} y2={b.y} />}
             <line className="topo-link-line" x1={a.x} y1={a.y} x2={b.x} y2={b.y}
               style={{ strokeWidth: width, stroke: load === null || isDown ? undefined : loadColor(load) }} />
-            {editing && <text className="topo-link-label" x={midX} y={midY - 8} textAnchor="middle">{l.id} · {l.bandwidth}/s</text>}
-            {isDown && <text className="topo-down-label" x={midX} y={midY - 8} textAnchor="middle">✕ DOWN</text>}
+            {editing && (isSel || scenario.links.length <= 14) && <text className="topo-link-label" x={midX} y={midY - 8} textAnchor="middle">{l.id}, {l.bandwidth}/s</text>}
+            {isDown && <text className="topo-down-label" x={midX} y={midY - 8} textAnchor="middle">down</text>}
           </g>
         );
       })}
@@ -156,15 +156,15 @@ export function TopologyCanvas(props: Props) {
             transform={`translate(${n.x}, ${n.y})`} onPointerDown={(e) => onNodeDown(e, n.id)}>
             <title>{title}</title>
             {n.kind === "router"
-              ? <circle className="topo-shape" r={24} style={fillLoad !== undefined && !isDown ? { fill: loadColor(fillLoad) } : undefined} />
-              : <rect className="topo-shape" x={-20} y={-16} width={40} height={32} rx={6} />}
+              ? <><circle className="topo-halo" r={31} /><circle className="topo-shape" r={24} style={fillLoad !== undefined && !isDown ? { fill: loadColor(fillLoad) } : undefined} /></>
+              : <><rect className="topo-halo" x={-26} y={-22} width={52} height={44} rx={9} /><rect className="topo-shape" x={-20} y={-16} width={40} height={32} rx={5} /></>}
             {n.kind === "router" && <path className={`topo-glyph ${fillLoad !== undefined && fillLoad > 0.5 && !isDown ? "on-dark" : ""}`} d="M-9 -4 L9 -4 M5 -8 L9 -4 L5 0 M9 4 L-9 4 M-5 0 L-9 4 L-5 8" />}
             {n.kind === "host" && <path className="topo-glyph" d="M-10 -7 H10 V5 H-10 Z M-4 9 H4" />}
-            <text className="topo-node-label" y={n.kind === "router" ? 42 : 36} textAnchor="middle">{n.id}</text>
+            <text className="topo-node-label" y={n.kind === "router" ? 50 : 41} textAnchor="middle">{n.id}</text>
             {routerLive && routerLive.queue > 0 && !isDown && (
               <g className="topo-queue" transform="translate(20, -24)"><rect x={-4} y={-11} width={Math.max(22, 10 + String(routerLive.queue).length * 8)} height={18} rx={9} /><text x={7 + String(routerLive.queue).length * 2} y={2} textAnchor="middle">{routerLive.queue}</text></g>
             )}
-            {isDown && <text className="topo-down-label" y={-32} textAnchor="middle">✕ DOWN</text>}
+            {isDown && <text className="topo-down-label" y={-32} textAnchor="middle">down</text>}
           </g>
         );
       })}
@@ -175,8 +175,8 @@ export function TopologyCanvas(props: Props) {
         if (!a || !b || load < CONGESTED || down.has(l.id) || down.has(l.a) || down.has(l.b)) return null;
         return (
           <g key={`c-${l.id}`} className="topo-congested" transform={`translate(${(a.x + b.x) / 2}, ${(a.y + b.y) / 2 - 16})`}>
-            <rect x={-30} y={-11} width={60} height={20} rx={10} />
-            <text x={0} y={4} textAnchor="middle">⚠ {(load * 100).toFixed(0)}%</text>
+            <rect x={-24} y={-11} width={48} height={20} rx={10} />
+            <text x={0} y={4} textAnchor="middle">{(load * 100).toFixed(0)}%</text>
           </g>
         );
       })}
@@ -198,7 +198,7 @@ export function TopologyCanvas(props: Props) {
       })}
 
       {editing && scenario.nodes.length === 0 && (
-        <text className="topology-empty" x={VIEW_W / 2} y={VIEW_H / 2} textAnchor="middle">Pick “Router” or “Host” above, then click here to place it — or load a sample network</text>
+        <text className="topology-empty" x={VIEW_W / 2} y={VIEW_H / 2} textAnchor="middle">Choose Router or Host above, then click here to place it. Or load a sample network.</text>
       )}
     </svg>
   );

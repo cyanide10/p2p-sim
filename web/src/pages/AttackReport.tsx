@@ -1,12 +1,13 @@
-import { Check, CircleX, Crosshair, TriangleAlert } from "lucide-react";
 import { RunError } from "../components/RunError";
 import { useMemo, useState } from "react";
 import type { AttackReport } from "../api/types";
 import { AttackMap } from "../components/AttackMap";
 import { CopyJsonButton } from "../components/CopyJsonButton";
-import { EmptyState, Notice, SectionTitle, StatStrip } from "../components/PagePrimitives";
+import { EmptyState, Notice, SectionTitle } from "../components/PagePrimitives";
 import { PartitionTimingList } from "../components/PartitionTiming";
-import { ReportHeader } from "../components/ReportHeader";
+import { ReportToolbar } from "../components/ReportHeader";
+import { ASPECT_WORD, SignalHead, aspectFor } from "../components/Signals";
+import { Figure } from "./NetworkReport";
 import {
   ATTACK_SCENARIOS, attackRunFromMetrics, compact, percent,
   type AttackConfig, type AttackSample,
@@ -63,90 +64,79 @@ export function AttackReportView({ report }: { report: AttackReport; runId: stri
   for (const [node, part] of Object.entries(report.plan.assignment)) {
     parts.set(part, [...(parts.get(part) ?? []), node]);
   }
+  const identical = report.results_identical;
+  const tone = report.state === "failed" || identical === false ? "danger" : identical === true || report.state === "complete" ? "clear" : "active";
 
   return (
-    <section className="page-content" aria-labelledby="attack-report-heading">
-      <ReportHeader
-        id="attack-report-heading"
-        eyebrow={`THREAT CAMPAIGN REPORT · ${scenario.codename}`}
-        title={scenario.label}
-        batchId={report.batch_id}
-        coordinator={report.coordinator}
-        seed={report.base_seed}
-        actions={<>
-          <a className="ghost-button" href="#/new/attack"><Crosshair size={15} />Attack campaign</a>
-          <CopyJsonButton value={report} />
-        </>}
-      />
+    <div className="report">
+      <ReportToolbar actions={<>
+        <a className="button button--quiet" href="#/new/attack">Set up another campaign</a>
+        <CopyJsonButton value={report} label="Copy report as JSON" />
+      </>}>
+        {scenario.label}: {scenario.tagline}. {report.plan.parts === 1 ? "Computed by one node." : `Computed by ${report.plan.parts} nodes advancing in lock-step.`}
+      </ReportToolbar>
 
-      {report.stale && <Notice kind="warning">Stored snapshot: the coordinator is unavailable.</Notice>}
-      {report.state === "failed" && (
-        <Notice kind="error">
-          <CircleX size={18} />
-          <RunError title={`Campaign failed${report.failed_node ? ` on ${report.failed_node}` : ""}.`} raw={report.error} fallback="The coordinator reported a partition failure." />
-        </Notice>
-      )}
-      {report.results_identical === true && (
-        <div className="serial-match serial-ok"><Check size={18} /><span>Serial and partitioned campaign samples are identical, seed for seed.</span></div>
-      )}
-      {report.results_identical === false && (
-        <Notice kind="error">
-          <TriangleAlert size={18} />
-          <span><strong>Serial and partitioned campaigns differ.</strong> First differing sample: <code>{report.first_difference ?? "unknown"}</code></span>
-        </Notice>
-      )}
+      {report.stale && <Notice kind="warning">This is a stored snapshot: the coordinator is unavailable.</Notice>}
 
-      <StatStrip variant="pdes" items={[
-        { label: "Peak threat", value: summary ? `${summary.peakThreat.toFixed(0)} / 100` : "--" },
-        { label: "Peak load ratio", value: summary ? `${summary.peakLoadRatio.toFixed(2)}×` : "--" },
-        { label: impact.label, value: impact.value },
-        { label: "Time above capacity", value: summary ? formatDuration(summary.timeAboveCapacity) : "--" },
-        { label: "Recovery", value: summary ? (summary.recoverySeconds === null ? "Not reached" : formatDuration(summary.recoverySeconds)) : "--" },
-        { label: "Mitigation", value: summary ? percent(summary.blockedPct) : "--" },
-      ]} />
+      <section className={`verdict verdict--${tone}`} aria-labelledby="attack-verdict">
+        <SignalHead aspect={aspectFor(tone)} label={`Signal: ${ASPECT_WORD[aspectFor(tone)]}`} />
+        <div>
+          <h2 id="attack-verdict" className="verdict-word">
+            {report.state === "failed" ? "The campaign failed" : identical === true ? "Identical to one node" : identical === false ? "Differs from one node" : report.state === "complete" ? "Campaign complete" : "Still running"}
+          </h2>
+          {report.state === "failed"
+            ? <RunError title={`It stopped${report.failed_node ? ` on ${report.failed_node}` : ""}.`} raw={report.error} fallback="The coordinator reported a partition failure." />
+            : identical === true ? <p>The campaign samples merged from every node equal the same campaign computed on one node, sample for sample.</p>
+              : identical === false ? <p>The merged samples differ from the one-node run. The first differing sample is at <code>{report.first_difference ?? "an unknown path"}</code>.</p>
+                : <p>Replay it from the seed at any time; the browser model computes the same equations.</p>}
+        </div>
+      </section>
 
-      <details className="attack-report-execution">
-        <summary>Execution details · {report.plan.parts === 1 ? "single worker" : `${report.plan.parts} partitions in lock-step`}</summary>
-        <StatStrip variant="pdes" items={[
-          { label: "Partitioned wall time", value: formatDuration(report.partitioned_wall_seconds) },
-          { label: "Serial baseline", value: report.baseline_wall_seconds === undefined ? "Not run" : formatDuration(report.baseline_wall_seconds) },
-          { label: "Speedup", value: report.speedup === undefined ? "--" : formatSpeedup(report.speedup) },
-          { label: "Lookahead / windows", value: <>{report.plan.lookahead.toPrecision(4)} s · {report.plan.windows.toLocaleString()}</> },
-          { label: "Campaign scale", value: compact(report.scenario.scale, 1) },
-          { label: "Defensive posture", value: <>{report.scenario.defense}%</> },
-        ]} />
-      </details>
-
-      <SectionTitle title="Partition timing breakdown" note={`sum compute / barrier wait: ${breakdown.totalCompute.toFixed(2)} s / ${breakdown.totalWait.toFixed(2)} s`} />
-      <PartitionTimingList breakdown={breakdown} messagesDetail />
-
-      <SectionTitle title="Topology placement" note={`${report.scenario.nodes.length} tokens · ${report.plan.cut_links.length} cut links`} />
-      <div className="attack-report-parts">
-        {[...parts.entries()].sort(([a], [b]) => a - b).map(([part, nodes]) => (
-          <div key={part}>
-            <strong>Part {part}</strong>
-            <span>{nodes.length} tokens</span>
-            <p>{nodes.join(" · ")}</p>
-          </div>
-        ))}
-      </div>
+      <dl className="figures">
+        <Figure label="Peak threat" value={summary ? summary.peakThreat.toFixed(0) : "--"} unit="of 100" />
+        <Figure label="Peak load" value={summary ? `${summary.peakLoadRatio.toFixed(2)}×` : "--"} unit="capacity" />
+        <Figure label={impact.label} value={impact.value} />
+        <Figure label="Time over capacity" value={summary ? formatDuration(summary.timeAboveCapacity) : "--"} />
+        <Figure label="Recovery" value={summary ? (summary.recoverySeconds === null ? "Not reached" : formatDuration(summary.recoverySeconds)) : "--"} />
+        <Figure label="Traffic blocked" value={summary ? percent(summary.blockedPct) : "--"} />
+      </dl>
 
       {run && peak && (
         <>
-          <SectionTitle title="Peak campaign snapshot" note={`t+${peak.t.toFixed(1)}s · ${peak.phase} · threat ${peak.threat.toFixed(0)}`} />
+          <SectionTitle title="The worst moment" note={`${peak.t.toFixed(1)} s in, during ${peak.phase}, threat ${peak.threat.toFixed(0)}`} />
           <div className="attack-report-map">
             <AttackMap run={run} sample={peak} clock={peak.t} selectedId={selectedId} onSelect={setSelectedId} />
           </div>
         </>
       )}
 
-      {report.metrics ? (
-        <p className="pdes-plan-note">
-          Merged {report.metrics.samples.length.toLocaleString()} campaign samples over {formatDuration(report.metrics.duration)}.
-        </p>
-      ) : (
-        <EmptyState icon={<Crosshair size={20} />} title="Metrics are not available"><span>The run failed before the partitions could merge their samples.</span></EmptyState>
-      )}
-    </section>
+      <SectionTitle title="Where each node's time went" note={`Computing ${breakdown.totalCompute.toFixed(2)} s in all, waiting at the barrier ${breakdown.totalWait.toFixed(2)} s`} />
+      <PartitionTimingList breakdown={breakdown} messagesDetail />
+
+      <SectionTitle title="How the estate was divided" note={`${report.scenario.nodes.length} assets in ${report.plan.parts} part${report.plan.parts === 1 ? "" : "s"}`} />
+      <ul className="part-list">
+        {[...parts.entries()].sort(([a], [b]) => a - b).map(([part, nodes]) => (
+          <li key={part}>
+            <span className="part-list-head"><i className={`partition-swatch partition-${part % 6}`} aria-hidden="true" /><strong>Part {part + 1}</strong><span>{nodes.length} assets</span></span>
+            <p>{nodes.join(", ")}</p>
+          </li>
+        ))}
+      </ul>
+
+      <details className="disclosure-block">
+        <summary>Execution <span>{report.plan.parts === 1 ? "One worker" : `${report.plan.parts} partitions in lock-step`}</span></summary>
+        <dl className="number-list">
+          <div><dt>Wall-clock time</dt><dd>{formatDuration(report.partitioned_wall_seconds)}</dd></div>
+          <div><dt>On one node</dt><dd>{report.baseline_wall_seconds === undefined ? "Not run" : formatDuration(report.baseline_wall_seconds)}</dd></div>
+          <div><dt>Speedup</dt><dd>{report.speedup === undefined ? "--" : formatSpeedup(report.speedup)}</dd></div>
+          <div><dt>Lookahead and windows</dt><dd>{report.plan.lookahead.toPrecision(4)} s, {report.plan.windows.toLocaleString()} windows</dd></div>
+          <div><dt>Campaign scale</dt><dd>{compact(report.scenario.scale, 1)}</dd></div>
+          <div><dt>Defensive posture</dt><dd>{report.scenario.defense}%</dd></div>
+          {report.metrics && <div><dt>Samples merged</dt><dd>{report.metrics.samples.length.toLocaleString()} over {formatDuration(report.metrics.duration)}</dd></div>}
+        </dl>
+      </details>
+
+      {!report.metrics && <EmptyState title="No merged samples"><span>The run stopped before the partitions could merge their samples. Run it again from the Live tab.</span></EmptyState>}
+    </div>
   );
 }

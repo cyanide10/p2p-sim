@@ -1,38 +1,14 @@
 import type { ReactNode } from "react";
-import { PageHeading } from "./PagePrimitives";
 
-export function ReportHeader({
-  id,
-  eyebrow,
-  title,
-  batchId,
-  coordinator,
-  seed,
-  ledePrefix,
-  actions,
-}: {
-  id: string;
-  eyebrow: string;
-  title: string;
-  batchId: string;
-  coordinator: string;
-  seed?: number;
-  ledePrefix?: ReactNode;
-  actions?: ReactNode;
-}) {
+/**
+ * The strip above every report: one sentence on what the numbers are, and the
+ * actions that apply to the whole report (copy as JSON, open the editor).
+ */
+export function ReportToolbar({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
-    <PageHeading
-      id={id}
-      eyebrow={eyebrow}
-      title={title}
-      lede={<>
-        {ledePrefix}
-        {batchId}
-        {" · coordinated by "}
-        {coordinator}
-        {seed !== undefined && <> · seed {seed}</>}
-      </>}
-      actions={actions}
-    />
+    <div className="report-toolbar">
+      <p>{children}</p>
+      {actions && <div className="report-toolbar-actions">{actions}</div>}
+    </div>
   );
 }

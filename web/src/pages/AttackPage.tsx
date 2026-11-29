@@ -1,8 +1,8 @@
-import { Cpu } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ApiError, createApiClient } from "../api/client";
 import type { AttackReport, AttackStatus, MockScenario, PartitionPlan, RunCreated } from "../api/types";
-import { Notice, PageHeading } from "../components/PagePrimitives";
+import { Notice, PageHeading, SectionTitle } from "../components/PagePrimitives";
+import { SeedPlate } from "../components/Signals";
 import { AttackCharts } from "../components/attack/AttackCharts";
 import { AttackConfigure } from "../components/attack/AttackConfigure";
 import { AttackExecution } from "../components/attack/AttackExecution";
@@ -28,7 +28,11 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
   const [speed, setSpeed] = useState(4);
   const [clock, setClock] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The cluster is the point of the project, so a healthy pool becomes the
+  // default as soon as it is seen; the browser model stays as a preview and a
+  // fallback. A mode the user picks is never overridden.
   const [mode, setMode] = useState<ExecutionMode>("local");
+  const modeChosen = useRef(false);
   const [pool, setPool] = useState<PoolNode[]>([]);
   const [coordinator, setCoordinator] = useState("");
   const [parts, setParts] = useState(1);
@@ -48,7 +52,9 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
   const effectiveParts = mode === "worker" ? 1 : parts;
   const healthyCount = pool.filter((node) => node.healthy).length;
   const maxParts = Math.max(1, healthyCount);
-  const executionLabel = mode === "local" ? "Local model" : mode === "worker" ? "Node worker" : `PDES · ${effectiveParts} parts`;
+  // What the theatre shows once a pool result arrives, and (in the heading) where the next run goes.
+  const executionLabel = mode === "local" ? "Local preview" : mode === "worker" ? `Computed on ${coordinator || "one node"}` : `Split across ${effectiveParts} nodes`;
+  const nextRunLabel = mode === "local" ? "Computed in this browser" : mode === "worker" ? `Runs on ${coordinator || "one node"}` : `Runs split across ${effectiveParts} nodes`;
   const remoteRunId = remote?.runId ?? null;
   const remoteState = remote?.status?.state ?? null;
   const remoteReport = remote?.report ?? null;
@@ -62,6 +68,7 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
       const list = config.peers.map((peer) => ({ id: peer.id, healthy: healthy.has(peer.id) }));
       setPool(list);
       setCoordinator((current) => current || list.find((node) => node.healthy)?.id || list[0]?.id || "");
+      if (healthy.size > 0 && !modeChosen.current) setMode("worker");
       setParts((current) => Math.max(1, Math.min(current, Math.max(1, healthy.size))));
     }).catch((cause: unknown) => {
       if (active) {
@@ -156,6 +163,7 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
   };
 
   const chooseMode = (next: ExecutionMode) => {
+    modeChosen.current = true;
     setMode(next);
     setRemote(null);
     setRemoteRun(null);
@@ -198,7 +206,7 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
       });
     } catch (cause) {
       const message = cause instanceof ApiError || cause instanceof Error ? cause.message : "Could not start the campaign.";
-      setNotice({ kind: "error", text: `${message} Continuing with the local model.` });
+      setNotice({ kind: "error", text: `${/[.!?]$/.test(message) ? message : `${message}.`} Showing the local preview instead.` });
       setMode("local");
       setRemote(null);
     } finally {
@@ -238,18 +246,14 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
     <section className="page-content attack-content" aria-labelledby="attack-heading">
       <PageHeading
         id="attack-heading"
-        eyebrow="NEW RUN"
+        back={{ href: "#/new", label: "New run" }}
         title="Attack campaign"
-        lede="Run a large-scale campaign against a live model of your estate, then trace the damage from first foothold to recovery."
-        actionsWrap={false}
-        actions={<div className="attack-head-tags">
-          <span className="attack-head-tag"><Cpu size={13} />{executionLabel}</span>
-          <span className="attack-head-tag">Seed {seed}</span>
-        </div>}
+        lede="Run a large-scale cyber-attack against a model organisation, then scrub through it from first foothold to recovery. The campaign is deterministic: its seed replays it exactly, wherever it is computed."
+        meta={<div className="attack-head-tags"><span className="attack-head-tag">{nextRunLabel}</span><SeedPlate seed={seed} /></div>}
       />
 
-      <details className="attack-zone attack-config-zone" open>
-        <summary>Configure</summary>
+      <section className="attack-zone" aria-label="The campaign">
+        <SectionTitle title="The campaign" note="Pick an attack, then tune its size and the defences" />
         <AttackConfigure
           kind={kind}
           scenario={scenario}
@@ -266,10 +270,9 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
           onSeed={setSeed}
           onReset={resetTuning}
         />
-      </details>
+      </section>
 
-      <details className="attack-zone attack-execute-zone" open>
-        <summary>Execute</summary>
+      <section className="attack-zone" aria-label="Where it runs">
         <AttackExecution
           mode={mode}
           pool={pool}
@@ -290,12 +293,12 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
           onPreview={() => void previewPlan()}
           onRun={() => void runOnPool()}
         />
-      </details>
+      </section>
 
       {notice && <Notice kind={notice.kind}>{notice.text}</Notice>}
 
-      <details className="attack-zone attack-watch-zone" open>
-        <summary>Watch</summary>
+      <section className="attack-zone" aria-label="Watch it unfold">
+        <SectionTitle title="Watch it unfold" note="Select any asset on the map to inspect it; select an event or a phase to jump there" />
         <div className="attack-console" style={{ "--attack-accent": scenario.accent } as CSSProperties}>
           <AttackRuntime
             run={run}
@@ -312,16 +315,12 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
             onSpeed={setSpeed}
           />
         </div>
-      </details>
+      </section>
 
-      <details className="attack-zone attack-analyze-zone">
-        <summary>Analyze</summary>
+      <section className="attack-zone" aria-label="The impact">
+        <SectionTitle title="The impact" note="Select a point on either chart to move the campaign there" />
         <AttackCharts run={run} clock={clock} onSeek={seek} />
-      </details>
-
-      <p className="attack-footnote">
-        Deterministic campaigns are reproducible from their seed. Pool modes compute the same model remotely; the local model remains available offline.
-      </p>
+      </section>
     </section>
   );
 }

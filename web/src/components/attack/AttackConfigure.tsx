@@ -82,9 +82,9 @@ export function AttackConfigure({
               onKeyDown={(event) => moveScenario(event, id)}>
               <span className="attack-scenario-icon">{SCENARIO_ICONS[id]}</span>
               <span className="attack-scenario-copy">
-                <small>{definition.codename}</small>
                 <strong>{definition.label}</strong>
                 <em>{definition.tagline}</em>
+                <small>{definition.codename}</small>
               </span>
               <span className={`attack-severity severity-${definition.severity}`}>{severityLabel[definition.severity]}</span>
             </button>
@@ -109,7 +109,7 @@ export function AttackConfigure({
             </button>
           </div>
         </label>
-        <button type="button" className="ghost-button attack-reset" onClick={onReset}>Reset tuning</button>
+        <button type="button" className="button button--quiet attack-reset" onClick={onReset}>Reset tuning</button>
       </div>
     </section>
   );

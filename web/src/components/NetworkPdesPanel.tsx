@@ -55,11 +55,11 @@ export function NetworkPdesPanel({
         </select></label>
         <label className="toggle-row"><input type="checkbox" checked={baseline} onChange={(event) => onBaseline(event.target.checked)} /><span className="toggle-copy"><strong>Also run it on one node</strong><small>Checks the results match and measures the speedup.</small></span></label>
         <button type="button" className="ghost-button" onClick={onPreview} disabled={planning || hasErrors || !coordinator || maxParts < 1 || parts > maxParts}>
-          {planning ? <LoaderCircle size={15} className="button-spin" /> : <CircleDot size={15} />}1. Preview split
+          {planning ? <LoaderCircle size={15} className="spin" /> : <CircleDot size={15} />}1. Preview split
         </button>
         <button type="button" className="primary-button" onClick={onRun} disabled={!partitionPlan || submitting || hasErrors || !coordinator}
           title={partitionPlan ? undefined : "Preview the split first"}>
-          {submitting ? <LoaderCircle size={15} className="button-spin" /> : <Play size={15} fill="currentColor" />}2. Run partitioned
+          {submitting ? <LoaderCircle size={15} className="spin" /> : <Play size={15} fill="currentColor" />}2. Run partitioned
         </button>
       </div>
       {notice && <div className="pdes-notice" aria-live="polite">{notice}</div>}

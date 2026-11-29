@@ -6,8 +6,9 @@ in [`2026-11-28-web-ui-redesign-report.md`](2026-11-28-web-ui-redesign-report.md
 local research folder that is not in the repo, so retake any you need (see
 "How to check your work").
 
-Status as of 2026-11-28: phases 0, 1 and 2 of the report's plan are done.
-Phases 3 and 4 remain.
+Status as of 2026-11-29: phases 0–4 of the report's plan are done, apart from
+the items under "Still open" below. B15 (remote attack runs always failing) is
+fixed in the node.
 
 ## What is done
 
@@ -18,6 +19,18 @@ Phases 3 and 4 remain.
 | 1 | rem type scale with a 12px floor (`--type-xs/sm/md/lg`); WCAG-AA colours (`--muted` #5f6b66, `--soc-dim` #8b9c92, new `--line-strong`, `--focus`, darker `--flow-2/3/4`, `--amber`, `--coral`, `--sky`); 44px buttons / 40px fields; tabular numerals; 70ch prose; disabled primary style; link delay in ms everywhere (B11, B14) | `web/src/style.css` (tokens at the top; phase-1 block near the end) |
 | 2 | Run-centred navigation: Home, New run, Runs, Cluster; one page per run with Live/Results tabs and auto-switch on completion; "N running" chip; redirects from old routes; renamed titles (Queue batch, Live queue, Attack campaign); plainer state labels (Finished, Lost contact) | `lib/routes.ts`, `lib/runs.ts`, `pages/HomePage.tsx` (also `NewRunPage`), `pages/RunsPage.tsx`, `pages/RunDetailPage.tsx`, `App.tsx` |
 
+| 3 | Network: one Run panel (Watch live / Replicate / Split, one primary, seed, PDES summary and notices inside it); undo/redo over every edit (Ctrl+Z / Ctrl+Shift+Z, not inside form fields) with confirm on whole-canvas replace (B7, B8); Flows/Failures collapsed behind counts. Attack: shared light look with the dark styling kept only on the map, sentence-case steps, plain names before codenames, cluster mode by default when nodes are healthy, "Local preview (this browser)", link to the stored run. Queue batch presets; Live queue ↔ Queue batch links carry λ/μ; PDES replay collapsed so the topology is not drawn twice | `pages/NetworkPage.tsx`, `components/NetworkRunPanel.tsx`, `pages/AttackPage.tsx`, `components/attack/*`, `pages/LaunchPage.tsx`, `pages/TrafficPage.tsx`, `pages/PDESReport.tsx`, attack block at the end of `style.css` |
+| 4 | Presentation mode (top-bar toggle, remembered per browser); Home examples prefill exact values with seed 2026; Runs: tick rows → Compare, ★ baseline (`lib/baseline.ts`); `#/compare?ids=` table with agreeing rows greyed; `#/help` glossary and demo script; reduced motion in `NetworkPlayer` (`lib/motion.ts`) | `App.tsx`, `pages/HomePage.tsx`, `pages/RunsPage.tsx`, `pages/ComparePage.tsx`, `pages/HelpPage.tsx` |
+| B15 | The partition merger read its metrics line through the 1 MiB stream-line limit; `pipeLines` now takes a per-call limit and the merge uses 64 MiB | `node/internal/sim/stream.go`, `network.go`, test in `network_plan_test.go` |
+
+### Still open
+
+- **Per-replication dots on the CI cards.** Reports carry only mean/CI, not
+  each replication's value; this needs the node's M/M/1 report to include the
+  per-task means first.
+- Optional static HTML export of a report.
+- The Cluster "Who sees whom" matrix still uses small cells.
+
 ### Routes now
 
 ```
@@ -26,14 +39,15 @@ Phases 3 and 4 remain.
 #/new/queue        Queue batch form   #/cluster         Cluster
 #/new/network      Network workspace  (?focus=split scrolls to the split panel)
 #/new/attack       Attack campaign
-#/sandbox/queue    Live queue (not stored as a run)
+#/sandbox/queue    Live queue (not stored as a run)          #/compare?ids=a,b Compare runs
+#/help             Glossary, how a run works, demo script
 Old: #/live/<id> #/report/<id> #/launch #/network #/attack #/traffic -> redirect (lib/routes.ts redirectFor)
 ```
 
 Use `runHref(id, tab?)` and `NEW_RUN_HREF` from `lib/routes.ts` for links;
 never hand-write `#/live/...` or `#/report/...`.
 
-## What to do next
+## Earlier plan (kept for reference; see "What is done")
 
 Work in this order. Each item names the report section it comes from.
 

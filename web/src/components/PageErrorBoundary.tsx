@@ -28,7 +28,7 @@ export class PageErrorBoundary extends Component<{ children: ReactNode }, { erro
           <span>Something in its data was not what the page expected. Other pages still work.</span>
           <details className="error-detail"><summary>Technical detail</summary><code>{error.message}</code></details>
           <span>
-            <button type="button" className="ghost-button" onClick={() => this.setState({ error: null })}>Try again</button>{" "}
+            <button type="button" className="button button--quiet" onClick={() => this.setState({ error: null })}>Try again</button>{" "}
             <a href="#/cluster">Go to Cluster</a>
           </span>
         </EmptyState>

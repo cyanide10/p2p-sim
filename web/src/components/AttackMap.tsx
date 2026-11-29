@@ -16,18 +16,18 @@ interface Props {
 }
 
 const COLORS = {
-  grid: "#12291f",
-  ring: "#17382b",
-  link: "#1d4436",
-  linkHot: "#285b47",
-  text: "#b8d5c8",
-  muted: "#729587",
-  secure: "#54d6a4",
-  degraded: "#ffb454",
-  critical: "#ff5d52",
-  compromise: "#ff4fa3",
-  cyan: "#57d5ff",
-  bot: "#5f8575",
+  grid: "#1E2A37",
+  ring: "#2A394A",
+  link: "#2E3E50",
+  linkHot: "#3D5066",
+  text: "#C9D3DE",
+  muted: "#8796A7",
+  secure: "#38B577",
+  degraded: "#EBA921",
+  critical: "#E25555",
+  compromise: "#E06CC6",
+  cyan: "#5B95F7",
+  bot: "#6B7A8C",
 };
 
 const ROLE_SIZE: Record<AttackNode["role"], number> = {
@@ -149,9 +149,9 @@ export function AttackMap({ run, sample, clock, selectedId, onSelect }: Props) {
       onPointerDown={() => onSelect(null)}>
       <defs>
         <radialGradient id={bgId} cx="50%" cy="47%" r="72%">
-          <stop offset="0%" stopColor="#0c211a" />
-          <stop offset="58%" stopColor="#081610" />
-          <stop offset="100%" stopColor="#040c09" />
+          <stop offset="0%" stopColor="#1C2834" />
+          <stop offset="58%" stopColor="#17212C" />
+          <stop offset="100%" stopColor="#111921" />
         </radialGradient>
         <pattern id={gridId} width="40" height="40" patternUnits="userSpaceOnUse">
           <path d="M 40 0 L 0 0 0 40" fill="none" stroke={COLORS.grid} strokeWidth="1" />
@@ -174,10 +174,10 @@ export function AttackMap({ run, sample, clock, selectedId, onSelect }: Props) {
       <circle cx={MAP_CENTER.x} cy={MAP_CENTER.y} r="212" fill="none" stroke={COLORS.ring} strokeDasharray="3 8" />
       <circle cx={MAP_CENTER.x} cy={MAP_CENTER.y} r="322" fill="none" stroke={COLORS.ring} strokeDasharray="3 8" />
 
-      <text className="attack-region" x={94} y={MAP_CENTER.y} textAnchor="middle" transform={`rotate(-90 94 ${MAP_CENTER.y})`}>NORTH AMERICA</text>
-      <text className="attack-region" x={MAP_CENTER.x} y={34} textAnchor="middle">EUROPE</text>
-      <text className="attack-region" x={930} y={MAP_CENTER.y} textAnchor="middle" transform={`rotate(90 930 ${MAP_CENTER.y})`}>ASIA-PACIFIC</text>
-      <text className="attack-region" x={MAP_CENTER.x} y={590} textAnchor="middle">HQ / DATA CENTRE</text>
+      <text className="attack-region" x={94} y={MAP_CENTER.y} textAnchor="middle" transform={`rotate(-90 94 ${MAP_CENTER.y})`}>North America</text>
+      <text className="attack-region" x={MAP_CENTER.x} y={34} textAnchor="middle">Europe</text>
+      <text className="attack-region" x={930} y={MAP_CENTER.y} textAnchor="middle" transform={`rotate(90 930 ${MAP_CENTER.y})`}>Asia-Pacific</text>
+      <text className="attack-region" x={MAP_CENTER.x} y={590} textAnchor="middle">Headquarters and data centre</text>
 
       {topology.links.map((link) => {
         if (!showBots && link.kind === "peer") return null;
@@ -251,32 +251,32 @@ export function AttackMap({ run, sample, clock, selectedId, onSelect }: Props) {
             )}
             {node.role === "target" && (
               <>
-                <path d={hexPath(size)} fill="#082a2a" stroke={color} strokeWidth="2.4" />
+                <path d={hexPath(size)} fill="#1B2836" stroke={color} strokeWidth="2.4" />
                 <path d={`M ${-13} -15 H 13 M ${-13} -5 H 13 M ${-13} 5 H 13 M ${-13} 15 H 13`} stroke={color} strokeWidth="2" opacity="0.8" />
               </>
             )}
             {node.role === "service" && (
               <>
-                <rect x={-size} y={-size * 0.78} width={size * 2} height={size * 1.56} rx="4" fill="#0a211a" stroke={color} strokeWidth="1.8" />
+                <rect x={-size} y={-size * 0.78} width={size * 2} height={size * 1.56} rx="4" fill="#1D2A38" stroke={color} strokeWidth="1.8" />
                 <path d={`M ${-size * 0.55} ${-size * 0.2} H ${size * 0.55} M ${-size * 0.55} ${size * 0.24} H ${size * 0.55}`} stroke={color} strokeWidth="1.4" opacity="0.75" />
               </>
             )}
             {node.role === "edge" && (
               <>
-                <path d={shieldPath(size)} fill="#0a201f" stroke={color} strokeWidth="1.8" />
+                <path d={shieldPath(size)} fill="#1D2A38" stroke={color} strokeWidth="1.8" />
                 <path d={`M ${-size * 0.35} 0 L ${-size * 0.02} ${size * 0.32} L ${size * 0.42} ${-size * 0.3}`} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" />
               </>
             )}
             {node.role === "endpoint" && (
               <>
-                <path d={hexPath(size)} fill={compromised ? "#2a0d1d" : "#0a211a"} stroke={color} strokeWidth="1.6" />
+                <path d={hexPath(size)} fill={compromised ? "#33202B" : "#1D2A38"} stroke={color} strokeWidth="1.6" />
                 <rect x={-size * 0.5} y={-size * 0.32} width={size} height={size * 0.55} rx="1.5" fill="none" stroke={color} strokeWidth="1.3" />
               </>
             )}
             {node.role === "bot" && (
               <>
-                <path d={`M 0 ${-size} L ${size} ${size * 0.8} L ${-size} ${size * 0.8} Z`} fill={active ? color : "#10251d"} stroke={color} strokeWidth="1.2" />
-                {active && <circle r={1.5} cy={size * 0.16} fill="#04100b" />}
+                <path d={`M 0 ${-size} L ${size} ${size * 0.8} L ${-size} ${size * 0.8} Z`} fill={active ? color : "#1D2A38"} stroke={color} strokeWidth="1.2" />
+                {active && <circle r={1.5} cy={size * 0.16} fill="#111921" />}
               </>
             )}
             {isSelected && <circle r={size + 9} fill="none" stroke={COLORS.cyan} strokeWidth="1.5" strokeDasharray="3 4" />}
@@ -284,7 +284,7 @@ export function AttackMap({ run, sample, clock, selectedId, onSelect }: Props) {
             {isTarget && <text className="attack-node-units" y={labelY + 13} textAnchor="middle">{node.units.toLocaleString()} core service</text>}
             {compromised && !isTarget && (
               <g transform={`translate(${size + 6}, ${-size - 2})`}>
-                <circle r="5.5" fill="#24070a" stroke={color} strokeWidth="1.2" />
+                <circle r="5.5" fill="#341D22" stroke={color} strokeWidth="1.2" />
                 <path d="M -2 -2 L 2 2 M 2 -2 L -2 2" stroke={color} strokeWidth="1.2" strokeLinecap="round" />
               </g>
             )}
@@ -294,9 +294,9 @@ export function AttackMap({ run, sample, clock, selectedId, onSelect }: Props) {
 
       <g className="attack-map-legend" transform="translate(26, 26)">
         <circle cx="4" cy="4" r="3.5" fill={COLORS.critical} />
-        <text x="14" y="8">active attack vector</text>
+        <text x="14" y="8">Attack path</text>
         <circle cx="150" cy="4" r="3.5" fill={COLORS.compromise} />
-        <text x="160" y="8">compromised asset</text>
+        <text x="160" y="8">Compromised asset</text>
       </g>
       <text className="attack-map-count" x={VIEW_W - 28} y={34} textAnchor="end">{countLabel}</text>
       <text className="attack-map-clock" x={VIEW_W - 28} y={VIEW_H - 22} textAnchor="end">T+ {clock.toFixed(1)}s / {config.duration}s</text>

@@ -27,13 +27,13 @@ export function runSummary(record: Pick<RunRecord, "params">): string {
   const p = record.params;
   switch (runKind(record)) {
     case "queue":
-      return `${p.replications} runs · arrivals ${p.lambda}, service ${p.mu}`;
+      return `${p.replications} replications, λ ${p.lambda}, μ ${p.mu}`;
     case "network":
-      return `${p.replications} runs of a network`;
+      return `${p.replications} copies of one network`;
     case "pdes":
-      return `1 network split ${p.parts ?? "?"} ways`;
+      return `One network split ${p.parts ?? "?"} ways`;
     case "attack":
-      return `campaign over ${p.parts ?? 1} node${(p.parts ?? 1) === 1 ? "" : "s"}`;
+      return `Campaign on ${p.parts ?? 1} node${(p.parts ?? 1) === 1 ? "" : "s"}`;
   }
 }
 
@@ -46,7 +46,7 @@ export function runHeadline(report: RunReport | null | undefined): string | null
   if ("kind" in report && (report.kind === "pdes" || report.kind === "attack")) {
     if (report.state === "failed") return "Failed";
     if (report.results_identical === true) {
-      return report.speedup ? `Identical to one node · ${report.speedup.toFixed(2)}× speed` : "Identical to one node";
+      return report.speedup ? `Identical to one node, ${report.speedup.toFixed(2)}× as fast` : "Identical to one node";
     }
     if (report.results_identical === false) return "Differs from one node";
     return report.state === "complete" ? "Finished" : null;

@@ -1,0 +1,174 @@
+# Web UI "signal box" redesign: handoff
+
+Read this before changing the GUI (`web/`). It records the state of the
+redesign done on 2026-11-29, the design system it uses, how to run and check
+it, and what is still open.
+
+**It supersedes** [`ui-redesign-handoff.md`](ui-redesign-handoff.md) and
+[`2026-11-28-web-ui-redesign-report.md`](2026-11-28-web-ui-redesign-report.md)
+for anything visual. The user asked for the whole UI to be redesigned from
+scratch with those files ignored; the logic they describe (`web/src/lib/`,
+`web/src/api/`) was kept and is still accurate.
+
+## State
+
+- **Nothing is committed.** Everything below is in the working tree on `main`,
+  on top of `590ab59`. The uncommitted `node/internal/sim/*` and
+  `docs/ui-redesign-handoff.md` changes predate this work and are not part of it.
+- **Checks:** `cd web && npm run typecheck && npm test` passes (131 tests).
+  `VITE_USE_MOCK=false npx vite build` passes.
+- **Running stack:** `docker compose -f docker-compose.yml -f docker-compose.web.yml up --build -d`
+  serves the current UI at http://localhost:8090 (3 nodes + gateway). The
+  gateway image runs the web typecheck and tests during its build.
+- **Verified against real nodes:** a queue batch (seed 2026, `PASS`, 2.95×,
+  serial results identical) and a 3-way split run of the Three-site WAN sample
+  (seed 2026, results identical to one node, 1.57×). Both are in the gateway's
+  run history (`gateway-data` volume).
+- **Not verified against real nodes:** live network streaming
+  (`/api/netstream`) after the redesign, network batch and attack runs started
+  from the new forms. Their pages were checked with fixture data only.
+
+## The design in one paragraph
+
+The interface is the control desk of a pool of equal machines, drawn in the
+language of railway signalling and control-room mimic diagrams. Words sit on
+paper (`#EEF0F2`) in ink (`#16202A`). Every diagram is a dark **board**
+(`#17212C`) where brightness is load and hue belongs to traffic flows. State is
+shown only by round **lamps**: clear green, active blue (work in progress),
+caution amber, danger red, off grey, always with a word beside them. Type is
+Overpass (highway-signage lettering); Overpass Mono only for seeds and IDs.
+Conservative PDES is literally block signalling, which is why the split-run
+live view shows nodes as tracks advancing block by block behind a barrier.
+
+## Design tokens (top of `web/src/style.css`)
+
+| Group | Tokens | Rule |
+|---|---|---|
+| Paper | `--paper --face --wash --rule --rule-strong --ink --ink-2 --ink-3` | Text contrast ≥ 5:1 on paper |
+| Boards | `--board --board-2 --board-3 --board-rule --board-ink(-2,-3) --line` | Every diagram sits on a board |
+| Lamps | `--lamp-clear/active/caution/danger/off`, text variants `--clear-ink` etc., washes `--*-wash` | Status only; never a series colour |
+| Flows | `--flow-0..7`, `--flow-other` | Paper = dataviz reference light steps; `.board` overrides with the dark steps |
+| Nodes | `--peer-0..5` | Never blue (blue is the in-progress lamp) |
+| Run kinds | `--line-queue/network/pdes/attack/live` | White bullet letters ≥ 4.5:1 |
+| Series | `--series-main/good/bad` | Chart lines on paper |
+| Load | `--load-low --load-high` | `TopologyCanvas.loadColor` mixes these |
+| Type | `--font --mono`, scale `--t-12 … --t-56` | Sentence case, no all-caps labels |
+| Radius | `--r-board 10 / --r-control 6 / --r-plate 3` | Encodes hierarchy |
+
+**Colour is validated, not eyeballed.** The flow, node and run-kind palettes
+were checked with the dataviz skill's validator. Re-run it after any change:
+
+```bash
+V=<dataviz skill dir>/scripts/validate_palette.js
+node $V "#257de0,#f47230,#00b894,#f2a600,#ee7fac,#008a17,#6a4ce2,#ec4647" --mode light --surface "#FFFFFF"
+node $V "#338ced,#e76624,#00a888,#d28e05,#e24d8b,#0aac23,#9887ef,#eb6263" --mode dark  --surface "#17212C"
+node $V "#e76624,#00a888,#9887ef,#d28e05,#e24d8b,#2b9fc7" --mode dark --surface "#17212C"   # nodes
+```
+
+## Signature components
+
+| Component | File | What it shows |
+|---|---|---|
+| `Lamp`, `SeedPlate` (split-flap digits), `LineBullet` (Q/N/S/A/L), `SignalHead` (3-lens verdict), `Readout` (lit digits over ghost 8s), `Fact(s)`, `NodePicker` | `components/Signals.tsx` | The vocabulary; reuse these instead of new one-offs |
+| `PoolBoard`, `PoolLegend` | `components/PoolBoard.tsx` | Live ring of equal nodes; edges from each pair's `peers_seen`; slot pips; coordinator ring |
+| `LockstepTracks`, `ReplicationTrack`, `StateBadge`, `ProgressBar`, `TaskGrid` | `components/RunBits.tsx` | Split-run windows as block signalling; one cell per replication |
+| `RunLedger`, `KindGlyph`, `startedAt` | `components/RunLedger.tsx` | The run list used on Overview and Runs |
+| `usePool` | `components/usePool.ts` | Polls `/api/cluster` for run pages |
+| `WorkPerNode` | `components/WorkPerNode.tsx` | Bars per node (shared by reports) |
+| `ReportToolbar` | `components/ReportHeader.tsx` | Sentence + actions above every report |
+| `PageHeading` (back link, title, lede, actions, meta) | `components/PagePrimitives.tsx` | No eyebrow labels any more |
+
+Verdict mapping: `aspectFor(tone)` in `Signals.tsx`. Clear → green, danger →
+red, anything else (running, not checked) → amber, flashing while pending.
+
+## Pages and routes
+
+Routes are unchanged (`lib/routes.ts`, tested). `App.tsx` is the shell: top
+bar (brand, nav, running count, connection lamp, Projector toggle) and the
+route switch.
+
+| Route | File | Notes |
+|---|---|---|
+| `#/` | `pages/HomePage.tsx` `HomePage` | Full-bleed control-panel hero (`.hero-panel`) with PoolBoard and four Readouts; examples; recent runs |
+| `#/new` | `HomePage.tsx` `NewRunPage` | Kind chooser |
+| `#/new/queue` | `pages/LaunchPage.tsx` | Form as numbered route stops (`.form-main.route`); ρ gauge board (`RhoGauge`) |
+| `#/new/network` | `pages/NetworkPage.tsx` + `components/NetworkRunPanel.tsx` | Editor logic untouched; run panel is three tabs |
+| `#/new/attack` | `pages/AttackPage.tsx` + `components/attack/*` | Console is a board; `AttackMap` retinted to board colours |
+| `#/sandbox/queue` | `pages/TrafficPage.tsx` | Router stage on a board |
+| `#/runs` | `pages/RunsPage.tsx` | Ledger + compare/baseline |
+| `#/runs/<id>` | `pages/RunDetailPage.tsx` → `LivePage.tsx` / `ReportPage.tsx` | Run page owns identity (bullet, state, seed, coordinator); Live/Results are content only |
+| reports | `ReportPage.tsx` (M/M/1), `NetworkReport.tsx` (also exports `BandChart`, `Figure`, `ChartLegend`, `FlowTable`), `PDESReport.tsx`, `AttackReport.tsx` | All open with a `SignalHead` verdict |
+| `#/cluster` | `pages/NodesPage.tsx` | Nav label "Nodes"; PoolBoard + instrument panel of Readouts |
+| `#/compare`, `#/help` | `ComparePage.tsx`, `HelpPage.tsx` | Help is labelled "Guide" |
+
+## How to run and check your work
+
+```bash
+cd web && npm run typecheck && npm test
+# Fast iteration with real data (gateway must be up on :8090):
+GATEWAY_URL=http://127.0.0.1:8090 VITE_USE_MOCK=false npx vite --mode gateway --port 5199
+# Mock-only (no nodes; only queue batches can run):
+npx vite --port 5199
+# Deploy to the running stack:
+docker compose -f docker-compose.yml -f docker-compose.web.yml up --build -d gateway
+```
+
+Screenshots were taken with headless Chromium (Claude in Chrome was not
+connected in that session):
+
+```bash
+chromium --headless=new --disable-gpu --hide-scrollbars --window-size=1440,1600 \
+  --virtual-time-budget=5000 --screenshot=out.png "http://127.0.0.1:8090/#/"
+```
+
+Check 1440 px and 390 px widths. **Look at the screenshot**; most bugs found in
+this work were visible only there.
+
+Starting real runs from the shell (the gateway API, see `docs/gateway-api.md`):
+
+```bash
+curl -X POST http://127.0.0.1:8090/api/runs -H 'Content-Type: application/json' \
+  -d '{"coordinator":"node-2","replications":100,"lambda":0.8,"mu":1,"sim_time":10000,"warmup_time":1000,"tolerance_pct":5,"base_seed":2026,"serial_baseline":true}'
+```
+
+Sample network scenarios can be exported from the TypeScript samples with
+Node 26's type stripping:
+`node -e "import('./src/lib/network.ts').then(m => console.log(JSON.stringify(m.toWire(m.SAMPLES.find(s => s.id==='wan').scenario))))"`,
+then posted to `/api/pdes/plan` and `/api/runs` with `"kind":"pdes"`.
+
+## Gotchas
+
+- **CSP is `default-src 'self'`** (gateway `server.go`, `web/security-headers.conf`):
+  fonts are self-hosted via `@fontsource-variable/overpass` and
+  `@fontsource-variable/overpass-mono`, imported in `main.tsx`. No CDNs.
+- **CSS specificity:** `.example-text span` and `.kind-option-text span`
+  out-rank single-class rules, which is why bullets use `span.line-bullet` and
+  `span.line-bullet--large`. Check new rules inside those containers.
+- **The board re-declares `--flow-*`.** SVG inside any `.board` picks up the
+  dark steps automatically; do not hard-code flow hex in components.
+- **`PoolBoard` fits its viewBox to the nodes and labels** and adds 70 units of
+  side room; clamping it to 0..400 clips labels on phones.
+- **Ledger seed column** shows compact flaps without the "Seed" label so
+  10-digit random seeds fit; the full value is in the `sr-only` text.
+- **Tests pin user-facing strings** in `lib/runs.test.ts` (`runSummary`,
+  `runHeadline`). Change both together.
+- **`pkill -f "<pattern>"` can match its own shell.** Use a bracket trick such
+  as `pkill -f "port 519[9]"`.
+- **Mock API** (`api/mock/MockApiClient.ts`) only simulates queue batches;
+  network, split and attack runs return 501. Use the real stack or fixtures.
+- Reduced motion: lamps, cells, blocks, attack vectors and the signal flash all
+  stop under `prefers-reduced-motion`; `NetworkPlayer` waits for Play.
+
+## Still open
+
+1. Drive network batch, attack (one node and split) and live network streaming
+   end to end on the real stack with the new UI, and fix anything that breaks.
+2. `components/NetworkPdesPanel.tsx` is unused dead code (it still has old
+   class names). Delete it, or confirm with the user first.
+3. `docs/ui-redesign-handoff.md` and the 2026-11-28 report still describe the
+   old look; mark them superseded or remove them, if the user agrees.
+4. Report "key figures" (`.figures`) are still plain paper; a natural next step
+   is the same Readout treatment used on Overview and Nodes, if wanted.
+5. The guideline audit (Vercel web interface guidelines) kept sentence case on
+   purpose instead of Title Case; that is a design choice, not an omission.
+6. Commit the work when the user asks; there is no branch for it yet.

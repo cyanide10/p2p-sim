@@ -1,19 +1,63 @@
-import { CircleCheck, CircleX, Network, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ApiClient } from "../api/client";
 import type { Band, Estimate, NetworkReport } from "../api/types";
 import { AxisFrame, type AxisGeometry } from "../components/charts/AxisFrame";
 import { CopyJsonButton } from "../components/CopyJsonButton";
 import { NetworkPlayer } from "../components/NetworkPlayer";
-import { ReportHeader } from "../components/ReportHeader";
+import { ReportToolbar } from "../components/ReportHeader";
 import { TopologyCanvas } from "../components/TopologyCanvas";
-import { Notice, PanelTitle, SectionTitle, StatStrip } from "../components/PagePrimitives";
+import { Notice, SectionTitle } from "../components/PagePrimitives";
+import { ASPECT_WORD, SignalHead, aspectFor } from "../components/Signals";
+import { WorkPerNode } from "../components/WorkPerNode";
 import { linePath, niceScale, seriesSummary, timeTicks } from "../lib/chart";
 import { formatDuration } from "../lib/format";
 import { flowSlot, type Scenario } from "../lib/network";
 
 const pm = (e: Estimate | null | undefined, scale = 1, digits = 2, unit = "") =>
   e ? `${(e.mean * scale).toFixed(digits)}${unit} ± ${(e.ci95_half_width * scale).toFixed(digits)}` : "--";
+
+/** A big number with its ± and unit, for the key-figure row of network reports. */
+export function Figure({ label, value, unit, spread }: { label: string; value: string; unit?: string; spread?: string }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value}{unit && <small> {unit}</small>}{spread && <span className="figure-spread">± {spread}</span>}</dd>
+    </div>
+  );
+}
+
+/** Chart legend entries: a swatch or a line style, and a name. */
+export function ChartLegend({ items }: { items: Array<{ label: string; color?: string; kind?: "swatch" | "event" }> }) {
+  return (
+    <ul className="chart-legend">
+      {items.map((item) => (
+        <li key={item.label}>
+          {item.kind === "event" ? <i className="legend-event" /> : <i className="legend-swatch" style={{ background: item.color }} />}
+          {item.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The flows table, shared by the replicated and the split network reports. */
+export function FlowTable({ scenario, cell }: { scenario: Scenario; cell: (flowId: string, metric: "throughput" | "mean_delay" | "p95_delay" | "loss_rate") => string }) {
+  return (
+    <div className="table-frame table-scroll">
+      <table className="data-table">
+        <thead><tr><th scope="col">Flow</th><th scope="col">From, to</th><th scope="col" className="num">Delivered, pkt/s</th><th scope="col" className="num">Mean delay, ms</th><th scope="col" className="num">95th pct delay, ms</th><th scope="col" className="num">Lost, %</th></tr></thead>
+        <tbody>{scenario.flows.map((f, i) => (
+          <tr key={f.id}>
+            <th scope="row"><i className="flow-swatch" style={{ background: flowSlot(i) }} />{f.id}</th>
+            <td>{f.src} to {f.dst}</td>
+            <td className="num">{cell(f.id, "throughput")}</td><td className="num">{cell(f.id, "mean_delay")}</td>
+            <td className="num">{cell(f.id, "p95_delay")}</td><td className="num">{cell(f.id, "loss_rate")}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Time-series chart: mean line with a 95% CI band per series, one y-axis.
@@ -95,111 +139,94 @@ export function NetworkReportView({ report, api }: { report: NetworkReport; runI
   const heat = Object.fromEntries(Object.entries(report.links).map(([id, m]) => [id, { value: m.utilization?.mean ?? 0, detail: `average load ${pm(m.utilization, 100, 1, "%")}` }]));
   const routerHeat = Object.fromEntries(Object.entries(report.routers).map(([id, m]) => [id, { value: m.utilization?.mean ?? 0, detail: `average load ${pm(m.utilization, 100, 1, "%")}` }]));
   const links = [...sc.links].sort((a, b) => (report.links[b.id]?.utilization?.mean ?? 0) - (report.links[a.id]?.utilization?.mean ?? 0));
-  const peers = Object.entries(report.tasks_per_peer).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
-  const maxPeer = Math.max(1, ...peers.map(([, c]) => c));
   const done = report.tasks.complete;
+  const hot = Object.values(report.links).filter((metric) => (metric.utilization?.mean ?? 0) >= 0.85).length;
+  const tone = report.verdict === "FAIL" ? "danger" : report.verdict === "COMPLETE" ? "clear" : "active";
+  const scaled = (e: Estimate | null | undefined, scale: number, digits: number) => e ? (e.mean * scale).toFixed(digits) : "--";
+  const spread = (e: Estimate | null | undefined, scale: number, digits: number) => e ? (e.ci95_half_width * scale).toFixed(digits) : undefined;
 
   return (
-    <section className="page-content" aria-labelledby="netreport-heading">
-      <ReportHeader
-        id="netreport-heading"
-        eyebrow="NETWORK REPORT"
-        title="Network results"
-        ledePrefix={`${done} independent copies of the network, combined · `}
-        batchId={report.batch_id}
-        coordinator={report.coordinator}
-        seed={report.base_seed}
-        actions={<>
-          <a className="ghost-button" href="#/new/network"><Network size={15} />Edit network</a>
-          <CopyJsonButton value={report} label="Copy as JSON" />
-        </>}
-      />
-      {report.verdict === "PENDING" && <Notice kind="warning">{report.verdict_detail}</Notice>}
-      {report.stale && <Notice kind="warning">Stored snapshot: the coordinator is unavailable.</Notice>}
-      {done > 0 && done < 10 && <Notice kind="warning"><TriangleAlert size={15} /> Only {done} copies: confidence intervals are wide. Run 30 or more for tighter estimates.</Notice>}
-      <div className={`verdict-card ${report.verdict === "FAIL" ? "verdict-fail" : report.verdict === "COMPLETE" ? "verdict-pass" : "verdict-pending"}`}>
-        <div className="verdict-mark">{report.verdict === "FAIL" ? <CircleX size={30} /> : <CircleCheck size={30} />}</div>
-        <div><p className="eyebrow">STATUS</p><strong className="verdict-word">{report.verdict === "COMPLETE" ? "Complete" : report.verdict === "FAIL" ? "Failed" : "Running"}</strong><p>{report.verdict_detail}. Values are means across copies ± 95% confidence interval.</p></div>
-      </div>
+    <div className="report">
+      <ReportToolbar actions={<>
+        <a className="button button--quiet" href="#/new/network">Open the network editor</a>
+        <CopyJsonButton value={report} label="Copy report as JSON" />
+      </>}>
+        {done.toLocaleString()} independent copies of the network, each with its own seed, combined into means with 95% confidence intervals.
+      </ReportToolbar>
+      {report.stale && <Notice kind="warning">This is a stored snapshot: the coordinator is unavailable.</Notice>}
+      {done > 0 && done < 10 && <Notice kind="warning">Only {done} copies finished, so the ± ranges are wide. 30 or more give tighter estimates.</Notice>}
 
-      <SectionTitle title="Watch the traffic" note="replay any computed copy · same seed, same packets" />
-      <NetworkPlayer api={api} scenario={sc} copies={Array.from({ length: Math.min(report.replications_requested, 100) }, (_, i) => ({ label: `Copy ${i + 1} (seed ${report.base_seed + i})`, seed: report.base_seed + i }))} />
-
-      <SectionTitle className="net-results-title" title="Combined results" note={`all ${done} copies`} />
-      <StatStrip variant="tiles" items={[
-        { label: "Delivered", value: totals.throughput?.mean.toFixed(1) ?? "--", small: ` pkt/s ± ${totals.throughput?.ci95_half_width.toFixed(1) ?? "--"}` },
-        { label: "Mean delay", value: totals.mean_delay ? (totals.mean_delay.mean * 1000).toFixed(0) : "--", small: ` ms ± ${totals.mean_delay ? (totals.mean_delay.ci95_half_width * 1000).toFixed(0) : "--"}` },
-        { label: "Packet loss", value: totals.loss_rate ? (totals.loss_rate.mean * 100).toFixed(2) : "--", small: `% ± ${totals.loss_rate ? (totals.loss_rate.ci95_half_width * 100).toFixed(2) : "--"}` },
-        { label: "Copies", value: done, small: ` / ${report.replications_requested}` },
-        { label: "Wall clock", value: formatDuration(report.timing.distributed_wall_clock_seconds) },
-        { label: "Parallelism", value: report.timing.parallelism ? `${report.timing.parallelism.toFixed(2)}×` : "--", small: ` on ${report.timing.distributed_peers} nodes` },
-      ]} />
-
-      <div className="panel">
-        <PanelTitle title="Average load" note="Tables below are the authoritative values." />
-        <div className="net-heat-counts">
-          <span>{sc.links.length} links</span>
-          <span>{Object.keys(report.routers).length} routers</span>
-          <span>{Object.values(report.links).filter((metric) => (metric.utilization?.mean ?? 0) >= 0.85).length} links at or above 85%</span>
+      <section className={`verdict verdict--${tone}`} aria-labelledby="net-verdict">
+        <SignalHead aspect={aspectFor(tone)} flashing={report.verdict === "PENDING"} label={`Signal: ${ASPECT_WORD[aspectFor(tone)]}`} />
+        <div>
+          <h2 id="net-verdict" className="verdict-word">{report.verdict === "COMPLETE" ? "All copies combined" : report.verdict === "FAIL" ? "The batch failed" : "Still running"}</h2>
+          <p>{report.verdict_detail}.</p>
         </div>
-        <details className="net-heat-details">
-          <summary>Show load heat map</summary>
-          <div className="net-heat-legend"><span>0%</span><i /><span>100%</span><span className="topo-congested-chip">⚠ ≥ 85%</span></div>
-          <div className="net-canvas net-canvas-report"><TopologyCanvas scenario={sc} mode="heat" heat={heat} routerHeat={routerHeat} flowIndex={flowIndex} /></div>
-        </details>
+      </section>
+
+      <dl className="figures">
+        <Figure label="Delivered" value={scaled(totals.throughput, 1, 1)} unit="pkt/s" spread={spread(totals.throughput, 1, 1)} />
+        <Figure label="Mean delay" value={scaled(totals.mean_delay, 1000, 0)} unit="ms" spread={spread(totals.mean_delay, 1000, 0)} />
+        <Figure label="Packets lost" value={scaled(totals.loss_rate, 100, 2)} unit="%" spread={spread(totals.loss_rate, 100, 2)} />
+        <Figure label="Copies" value={`${done}`} unit={`of ${report.replications_requested}`} />
+        <Figure label="Wall-clock time" value={formatDuration(report.timing.distributed_wall_clock_seconds)} />
+        <Figure label="Work done in parallel" value={report.timing.parallelism ? `${report.timing.parallelism.toFixed(2)}×` : "--"} unit={`on ${report.timing.distributed_peers} nodes`} />
+      </dl>
+
+      <SectionTitle title="Average load across the copies" note={`${sc.links.length} links, ${Object.keys(report.routers).length} routers, ${hot} links at 85% or more`} />
+      <div className="board-frame">
+        <div className="board net-board"><TopologyCanvas scenario={sc} mode="heat" heat={heat} routerHeat={routerHeat} flowIndex={flowIndex} /></div>
+        <div className="heat-legend" aria-hidden="true"><span>Idle</span><i /><span>Saturated</span><span className="congested-chip">85% or more</span></div>
       </div>
 
-      <div className="traffic-charts">
-        <div className="panel">
-          <PanelTitle title="Traffic over time" note="packets/s · line = mean, band = 95% CI" />
+      <div className="chart-pair">
+        <section className="chart-panel" aria-label="Traffic over time">
+          <h3>Traffic over time</h3>
+          <p className="chart-note">Packets per second. The line is the mean over all copies, the band its 95% range.</p>
           <BandChart label="Delivered and dropped packets per second over simulated time" unit="pkt/s" binWidth={report.series.bin_width} duration={sc.duration} events={sc.events}
-            legend={<ul className="chart-legend"><li><i className="legend-swatch" style={{ background: "var(--flow-0)" }} />Delivered</li><li><i className="legend-swatch" style={{ background: "var(--flow-1)" }} />Dropped</li><li><i className="legend-ref legend-event" />Failure / recovery</li></ul>}
-            series={[{ name: "Delivered", color: "var(--flow-0)", band: report.series.delivered_rate }, { name: "Dropped", color: "var(--flow-1)", band: report.series.dropped_rate }]} />
-        </div>
-        <div className="panel">
-          <PanelTitle title="Delay over time" note="ms, packets delivered in each interval" />
+            legend={<ChartLegend items={[{ label: "Delivered", color: "var(--series-good)" }, { label: "Dropped", color: "var(--series-bad)" }, { label: "Failure or recovery", kind: "event" }]} />}
+            series={[{ name: "Delivered", color: "var(--series-good)", band: report.series.delivered_rate }, { name: "Dropped", color: "var(--series-bad)", band: report.series.dropped_rate }]} />
+        </section>
+        <section className="chart-panel" aria-label="Delay over time">
+          <h3>Delay over time</h3>
+          <p className="chart-note">Milliseconds, for the packets delivered in each interval.</p>
           <BandChart label="Mean packet delay over simulated time" unit="ms" scale={1000} binWidth={report.series.bin_width} duration={sc.duration} events={sc.events}
-            series={[{ name: "Mean delay", color: "var(--flow-0)", band: report.series.mean_delay }]} />
-        </div>
+            series={[{ name: "Mean delay", color: "var(--series-main)", band: report.series.mean_delay }]} />
+        </section>
       </div>
 
-      <SectionTitle title="Flows" note={sc.flows.length} />
-      <div className="matrix-frame table-scroll">
-        <table className="data-table net-report-table">
-          <thead><tr><th scope="col">Flow</th><th scope="col">Route</th><th scope="col">Delivered (pkt/s)</th><th scope="col">Mean delay (ms)</th><th scope="col">p95 delay (ms)</th><th scope="col">Loss (%)</th></tr></thead>
-          <tbody>{sc.flows.map((f, i) => {
-            const m = report.flows[f.id] ?? {};
-            return <tr key={f.id}><th scope="row"><i className="flow-swatch" style={{ background: flowSlot(i) }} />{f.id}</th><td>{f.src} → {f.dst}</td>
-              <td>{pm(m.throughput, 1, 2)}</td><td>{pm(m.mean_delay, 1000, 1)}</td><td>{pm(m.p95_delay, 1000, 1)}</td><td>{pm(m.loss_rate, 100, 2)}</td></tr>;
-          })}</tbody>
-        </table>
-      </div>
+      <SectionTitle title="Flows" note={`${sc.flows.length}, each value ± its 95% range`} />
+      <FlowTable scenario={sc} cell={(id, metric) => {
+        const m = report.flows[id] ?? {};
+        return metric === "throughput" ? pm(m.throughput, 1, 2) : metric === "loss_rate" ? pm(m.loss_rate, 100, 2) : pm(m[metric], 1000, 1);
+      }} />
 
       <div className="report-columns">
-        <div>
-          <SectionTitle title="Links" note="busiest first" />
-          <div className="matrix-frame table-scroll">
-            <table className="data-table net-report-table">
-              <thead><tr><th scope="col">Link</th><th scope="col">Load (%)</th><th scope="col">Drops</th><th scope="col">Avg queue</th></tr></thead>
-              <tbody>{links.map((l) => { const m = report.links[l.id] ?? {}; return <tr key={l.id}><th scope="row">{l.id}<small> {l.a}–{l.b}</small></th><td>{pm(m.utilization, 100, 1)}</td><td>{m.drops ? m.drops.mean.toFixed(1) : "--"}</td><td>{m.mean_queue ? m.mean_queue.mean.toFixed(2) : "--"}</td></tr>; })}</tbody>
+        <section aria-label="Links">
+          <SectionTitle title="Links" note="Busiest first" />
+          <div className="table-frame table-scroll">
+            <table className="data-table">
+              <thead><tr><th scope="col">Link</th><th scope="col" className="num">Load, %</th><th scope="col" className="num">Drops</th><th scope="col" className="num">Avg queue</th></tr></thead>
+              <tbody>{links.map((l) => { const m = report.links[l.id] ?? {}; return <tr key={l.id}><th scope="row">{l.id}<small> {l.a} to {l.b}</small></th><td className="num">{pm(m.utilization, 100, 1)}</td><td className="num">{m.drops ? m.drops.mean.toFixed(1) : "--"}</td><td className="num">{m.mean_queue ? m.mean_queue.mean.toFixed(2) : "--"}</td></tr>; })}</tbody>
             </table>
           </div>
-        </div>
-        <div>
+        </section>
+        <section aria-label="Routers and nodes">
           <SectionTitle title="Routers" />
-          <div className="matrix-frame table-scroll">
-            <table className="data-table net-report-table">
-              <thead><tr><th scope="col">Router</th><th scope="col">Load (%)</th><th scope="col">Drops</th><th scope="col">Avg queue</th></tr></thead>
-              <tbody>{Object.entries(report.routers).map(([id, m]) => <tr key={id}><th scope="row">{id}</th><td>{pm(m.utilization, 100, 1)}</td><td>{m.drops ? m.drops.mean.toFixed(1) : "--"}</td><td>{m.mean_queue ? m.mean_queue.mean.toFixed(2) : "--"}</td></tr>)}</tbody>
+          <div className="table-frame table-scroll">
+            <table className="data-table">
+              <thead><tr><th scope="col">Router</th><th scope="col" className="num">Load, %</th><th scope="col" className="num">Drops</th><th scope="col" className="num">Avg queue</th></tr></thead>
+              <tbody>{Object.entries(report.routers).map(([id, m]) => <tr key={id}><th scope="row">{id}</th><td className="num">{pm(m.utilization, 100, 1)}</td><td className="num">{m.drops ? m.drops.mean.toFixed(1) : "--"}</td><td className="num">{m.mean_queue ? m.mean_queue.mean.toFixed(2) : "--"}</td></tr>)}</tbody>
             </table>
           </div>
-          <div className="panel net-peers">
-            <PanelTitle title="Work per node" note="copies simulated" />
-            <ul className="peer-bars">{peers.map(([peer, count]) => <li key={peer}><span className="peer-name">{peer}</span><span className="peer-bar"><i style={{ width: `${(count / maxPeer) * 100}%` }} /></span><span className="peer-count">{count}</span></li>)}</ul>
-            <p className="panel-note">{report.tasks.failed_attempts} failed attempt(s) retried elsewhere · {report.tasks.failed} permanently failed · seeds {report.base_seed}…{report.base_seed + report.replications_requested - 1}</p>
-          </div>
-        </div>
+          <SectionTitle title="Work per node" note="Copies each node simulated" />
+          <WorkPerNode counts={report.tasks_per_peer}
+            note={`${report.tasks.failed_attempts} failed attempts were retried on another node; ${report.tasks.failed} copies failed for good. Seeds ${report.base_seed} to ${report.base_seed + report.replications_requested - 1}.`} />
+        </section>
       </div>
-    </section>
+
+      <SectionTitle title="Watch the traffic" note="Replay any copy: the same seed gives the same packets" />
+      <NetworkPlayer api={api} scenario={sc} copies={Array.from({ length: Math.min(report.replications_requested, 100) }, (_, i) => ({ label: `Copy ${i + 1}, seed ${report.base_seed + i}`, seed: report.base_seed + i }))} />
+    </div>
   );
 }

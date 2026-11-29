@@ -1,19 +1,20 @@
-import { Activity, ChartColumn, ChevronLeft } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient } from "../api/client";
 import type { MockScenario, RunRecord } from "../api/types";
-import { Notice } from "../components/PagePrimitives";
+import { Notice, PageHeading } from "../components/PagePrimitives";
+import { StateBadge } from "../components/RunBits";
+import { startedAt } from "../components/RunLedger";
+import { Fact, Facts, LineBullet, SeedPlate } from "../components/Signals";
 import { startPolling } from "../lib/poll";
 import { runHref, type RunTab } from "../lib/routes";
-import { runTitle } from "../lib/runs";
+import { KIND_LABEL, runKind, runSummary } from "../lib/runs";
 import { LivePage } from "./LivePage";
 import { ReportPage } from "./ReportPage";
 
 /**
- * One page per run, with a Live tab (progress, while it runs) and a Results
- * tab (the report). Without a tab in the address it opens on Live for a
- * running run and on Results otherwise, and it moves from Live to Results by
- * itself when the run finishes.
+ * One page per run, with a Live tab (progress while it runs) and a Results tab
+ * (the report). Without a tab in the address it opens on Live for a running run
+ * and on Results otherwise, and it moves to Results by itself when the run ends.
  */
 export function RunDetailPage({ runId, tab, scenario, mockEnabled }: {
   runId: string;
@@ -45,27 +46,33 @@ export function RunDetailPage({ runId, tab, scenario, mockEnabled }: {
   const current: RunTab = tab ?? (record ? (record.state === "running" ? "live" : "results") : "live");
 
   return (
-    <div className="run-detail">
-      <nav className="run-detail-bar" aria-label="Run">
-        <a className="run-back" href="#/runs"><ChevronLeft size={16} />Runs</a>
-        <span className="run-detail-title">{record ? runTitle(record) : "Run"}</span>
-        <div className="run-tabs" role="tablist" aria-label="Run views">
-          <a role="tab" aria-selected={current === "live"} className={current === "live" ? "active" : ""} href={runHref(runId, "live")}>
-            <Activity size={15} />Live
-          </a>
-          <a role="tab" aria-selected={current === "results"} className={current === "results" ? "active" : ""} href={runHref(runId, "results")}>
-            <ChartColumn size={15} />Results
-          </a>
-        </div>
+    <section className="page-content run-page" aria-labelledby="run-heading">
+      <PageHeading
+        id="run-heading"
+        back={{ href: "#/runs", label: "All runs" }}
+        title={record ? <span className="title-with-bullet"><LineBullet kind={runKind(record)} size="large" />{KIND_LABEL[runKind(record)]}</span> : "Run"}
+        lede={record ? runSummary(record) : undefined}
+        actions={record ? <StateBadge state={record.state} className="state-badge--large" /> : undefined}
+        actionsLive="polite"
+        meta={record && (
+          <Facts className="facts--inline">
+            <Fact label="Started">{startedAt(record)}</Fact>
+            <Fact label="Coordinated by">{record.coordinator}</Fact>
+            <Fact label="Reproduce with"><SeedPlate seed={record.params.base_seed} /></Fact>
+            <Fact label="Batch"><code className="code-id" translate="no">{record.batch_id}</code></Fact>
+          </Facts>
+        )}
+      />
+      <nav className="tabs" aria-label="Run views">
+        <a aria-current={current === "live" ? "page" : undefined} className={current === "live" ? "is-active" : ""} href={runHref(runId, "live")}>Live</a>
+        <a aria-current={current === "results" ? "page" : undefined} className={current === "results" ? "is-active" : ""} href={runHref(runId, "results")}>Results</a>
       </nav>
-      {justFinished && current === "results" && (
-        <div className="run-detail-notice"><Notice kind="info">The run finished; showing its results.</Notice></div>
-      )}
-      <div role="tabpanel">
+      {justFinished && current === "results" && <Notice kind="info">The run finished, so this is its report.</Notice>}
+      <div className="run-view">
         {current === "live"
           ? <LivePage key={`live-${runId}`} runId={runId} scenario={scenario} mockEnabled={mockEnabled} />
           : <ReportPage key={`results-${runId}`} runId={runId} scenario={scenario} />}
       </div>
-    </div>
+    </section>
   );
 }
