@@ -161,3 +161,39 @@ func TestProcessWorkerSpeaksJSONLines(t *testing.T) {
 		t.Fatalf("finish metrics = %s", finish.Metrics)
 	}
 }
+
+// slowWorker takes longer to step than the host's idle timeout.
+type slowWorker struct {
+	fakeWorker
+	stepFor time.Duration
+}
+
+func (w *slowWorker) Step(ctx context.Context, req StepRequest) (StepResponse, error) {
+	time.Sleep(w.stepFor)
+	return w.fakeWorker.Step(ctx, req)
+}
+
+// A partition step longer than the idle timeout is work, not idleness: the
+// reaper must not close the worker during or right after it.
+func TestHostKeepsWorkerBusyLongerThanIdleTimeout(t *testing.T) {
+	slots := newFakeSlots(1)
+	worker := &slowWorker{fakeWorker: fakeWorker{closedCh: make(chan struct{})}, stepFor: 150 * time.Millisecond}
+	host := NewHost(context.Background(), func() Worker { return worker }, slots, 40*time.Millisecond)
+	defer host.Close()
+	if err := host.Open(context.Background(), "run-busy", OpenRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := host.Step(context.Background(), "run-busy", StepRequest{Until: 1}); err != nil {
+		t.Fatalf("step: %v", err)
+	}
+	// Well inside the idle timeout since the step ended: nothing may be reaped.
+	time.Sleep(15 * time.Millisecond)
+	select {
+	case <-worker.closedCh:
+		t.Fatal("worker was reaped right after a long step")
+	default:
+	}
+	if _, err := host.Finish(context.Background(), "run-busy"); err != nil {
+		t.Fatalf("finish after a long step: %v", err)
+	}
+}
