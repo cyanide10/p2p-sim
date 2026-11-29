@@ -165,3 +165,100 @@ func TestCoordinatorRoutesInboundAndCompletes(t *testing.T) {
 
 func intPtr(value int) *int       { return &value }
 func int64Ptr(value int64) *int64 { return &value }
+
+func TestBaselineSlices(t *testing.T) {
+	slices := baselineSlices(300, 1_800_000)
+	if len(slices) < 30 || slices[len(slices)-1] != 300 {
+		t.Fatalf("slices = %v; want at least 30 ending at 300", slices)
+	}
+	for i := 1; i < len(slices); i++ {
+		if !(slices[i] > slices[i-1]) {
+			t.Fatalf("slices not increasing at %d: %v", i, slices)
+		}
+	}
+	for _, offered := range []float64{10_000, 0} {
+		if got := baselineSlices(300, offered); len(got) != 1 || got[0] != 300 {
+			t.Fatalf("baselineSlices(300, %v) = %v; want [300]", offered, got)
+		}
+	}
+	if got := baselineSlices(10, 1e12); len(got) != 1000 || got[999] != 10 {
+		t.Fatalf("slice count must cap at 1000, got %d", len(got))
+	}
+}
+
+// recordingWorker records every step's Until; gate, when set, blocks the
+// baseline's third step so a test can read the status mid-baseline.
+type recordingWorker struct {
+	coordinatedWorker
+	untils  *[]float64
+	mu      *sync.Mutex
+	gate    chan struct{}
+	reached chan struct{}
+}
+
+func (w *recordingWorker) Step(ctx context.Context, req StepRequest) (StepResponse, error) {
+	w.mu.Lock()
+	*w.untils = append(*w.untils, req.Until)
+	n := len(*w.untils)
+	w.mu.Unlock()
+	if w.gate != nil && n == 3 {
+		close(w.reached)
+		<-w.gate
+	}
+	return StepResponse{Outbound: []ArrivalRecord{}, Events: 1}, nil
+}
+
+func TestBaselineStepsInSlicesAndReportsProgress(t *testing.T) {
+	var mu sync.Mutex
+	var workers []*recordingWorker
+	gate, reached := make(chan struct{}), make(chan struct{})
+	host := NewHost(context.Background(), func() Worker {
+		mu.Lock()
+		defer mu.Unlock()
+		w := &recordingWorker{untils: new([]float64), mu: &sync.Mutex{}}
+		if len(workers) == 1 { // the second worker opened is the baseline's
+			w.gate, w.reached = gate, reached
+		}
+		workers = append(workers, w)
+		return w
+	}, newFakeSlots(4), time.Minute)
+	defer host.Close()
+	manager := NewManager(context.Background(), fakePlanner{}, host, []peers.Peer{{ID: "self"}}, "self",
+		healthyChecker{}, NewPeerClient(time.Second), time.Second, time.Minute)
+	baseline := true
+	// 1,000,000 offered packets over 1 s: about 20 slices of 50,000.
+	run, err := manager.Start(context.Background(), RunRequest{
+		Scenario: json.RawMessage(`{"duration":1,"flows":[{"id":"f","rate":1000000,"pattern":{"type":"constant"}}]}`),
+		Parts:    intPtr(1), BaseSeed: int64Ptr(9), Baseline: &baseline,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-reached:
+	case <-time.After(3 * time.Second):
+		t.Fatal("baseline never reached its third slice")
+	}
+	status := run.Status()
+	close(gate)
+	if status.Phase != "baseline" || !(status.BaselineTime > 0 && status.BaselineTime < 1) {
+		t.Fatalf("mid-baseline status phase=%q baseline_time=%v; want baseline progress in (0, 1)", status.Phase, status.BaselineTime)
+	}
+	select {
+	case <-run.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("run did not finish")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(workers) != 2 {
+		t.Fatalf("opened %d workers; want distributed + baseline", len(workers))
+	}
+	untils := *workers[1].untils
+	if len(untils) < 2 || untils[len(untils)-1] != 1 {
+		t.Fatalf("baseline steps = %v; want several slices ending at 1", untils)
+	}
+	if final := run.Status(); final.State != "complete" || final.BaselineTime != 0 {
+		t.Fatalf("final status = %+v; baseline_time is only reported during the baseline", final)
+	}
+}

@@ -123,6 +123,20 @@ def test_single_partition_worker_matches_replication_metrics():
     assert worker.finish()["metrics"] == run_replication(DIAMOND, 42)["metrics"]
 
 
+def test_single_partition_worker_sliced_steps_match_one_step():
+    # The node runs the one-node baseline in slices; slicing, including at a
+    # failure event's exact time, must not change a single metric.
+    plan = partition_plan(validate(DIAMOND, partitioned=True), 1)
+    whole = PartitionWorker(DIAMOND, plan, 0, 42)
+    whole.step(DIAMOND["duration"], [])
+    sliced = PartitionWorker(DIAMOND, plan, 0, 42)
+    duration = DIAMOND["duration"]
+    bounds = sorted({e["t"] for e in DIAMOND["events"]} | {duration * i / 7 for i in range(1, 7)} | {duration})
+    for until in bounds:
+        sliced.step(until, [])
+    assert sliced.finish()["metrics"] == whole.finish()["metrics"]
+
+
 @pytest.mark.parametrize("parts", [2, 3, 4])
 def test_partitioned_metrics_match_single_process_with_failures(parts):
     scenario = copy.deepcopy(DIAMOND)
