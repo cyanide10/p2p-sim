@@ -1175,6 +1175,7 @@ button:disabled { cursor: not-allowed; }
 .net-panel-toggle[aria-expanded="true"] .net-row-chevron { transform: rotate(180deg); }
 .net-count { display: inline-flex; min-width: 22px; height: 20px; padding: 0 6px; align-items: center; justify-content: center; border-radius: 10px; background: var(--ink); color: var(--face); font-size: var(--t-12); font-weight: 750; }
 .net-help { font-size: var(--t-14); color: var(--ink-3); }
+.net-help--error { color: var(--danger-ink); }
 .net-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
 .net-remove { align-self: flex-start; }
 .net-flow { border-top: 1px solid var(--rule); }

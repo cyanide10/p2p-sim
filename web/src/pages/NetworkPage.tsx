@@ -9,7 +9,7 @@ import { Notice, PageHeading } from "../components/PagePrimitives";
 import { NetworkRunPanel } from "../components/NetworkRunPanel";
 import { TopologyCanvas, type Selection, type Tool } from "../components/TopologyCanvas";
 import {
-  checkScenario, cloneScenario, needsSplit, eventsByTime, flowSlot, flowSummary, generateGridScenario, nextId, offeredPackets, parseScenario,
+  checkScenario, cloneScenario, needsSplit, eventsByTime, flowSlot, flowSummary, generateGridScenario, generateRegionsScenario, DEFAULT_REGION_OPTIONS, type RegionOptions, nextId, offeredPackets, parseScenario,
   SAMPLES, toWire, type Flow, type FlowPattern, type GridOptions, type Scenario,
 } from "../lib/network";
 import { loadSavedNetwork, saveNetworkScenario } from "../lib/networkStorage";
@@ -119,6 +119,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
     topology: "grid", rows: 4, columns: 4, hostsPerRouter: 1, flowCount: 16,
     flowRate: 8, bandwidth: 20, delay: 2, serviceRate: 100, buffer: 50, duration: 600,
   });
+  const [regionOptions, setRegionOptions] = useState<Omit<RegionOptions, "seed">>(DEFAULT_REGION_OPTIONS);
   const [view, setView] = useState<"edit" | "live">("edit");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [runMode, setRunMode] = useState<"watch" | "replicate" | "split">("watch");
@@ -262,6 +263,20 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
     });
   };
 
+  const generateRegions = () => {
+    let generated: Scenario;
+    try {
+      generated = generateRegionsScenario({ ...regionOptions, seed });
+    } catch (cause) {
+      setNotice({ kind: "error", text: cause instanceof Error ? cause.message : "Could not generate the network." });
+      return;
+    }
+    confirmAndReplace(`a generated network of ${generated.nodes.length} nodes in ${regionOptions.regions} regions`,
+      `Generated ${regionOptions.regions} regions with ${generated.nodes.length} hosts and routers and ${generated.flows.length} seeded flows.`, generated, () => {
+        setParts(Math.max(1, Math.min(pool.filter((node) => node.healthy).length, regionOptions.regions)));
+      });
+  };
+
   const previewPartitions = async () => {
     if (errors.length || !coordinator || maxParts < 1 || parts > maxParts) return;
     setPlanning(true);
@@ -381,6 +396,9 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
         onGenerate={generate}
         grid={grid}
         onGrid={setGrid}
+        regions={regionOptions}
+        onRegions={setRegionOptions}
+        onGenerateRegions={generateRegions}
         advancedOpen={advancedOpen}
         onAdvancedOpen={setAdvancedOpen}
         viewLocked={viewLocked}

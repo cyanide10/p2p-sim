@@ -1,7 +1,8 @@
 import { LoaderCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { NodePicker } from "./Signals";
-import type { GridOptions } from "../lib/network";
+import type { GridOptions, RegionOptions } from "../lib/network";
+import { RegionGenerator } from "./RegionGenerator";
 import { splitOutlook } from "../lib/pdes";
 
 interface Props {
@@ -38,6 +39,9 @@ interface Props {
   onRunSplit: () => void;
   onGenerate: () => void;
   grid: Omit<GridOptions, "seed">;
+  regions: Omit<RegionOptions, "seed">;
+  onRegions: (value: Omit<RegionOptions, "seed">) => void;
+  onGenerateRegions: () => void;
   onGrid: (value: Omit<GridOptions, "seed">) => void;
   advancedOpen: boolean;
   onAdvancedOpen: (open: boolean) => void;
@@ -55,7 +59,7 @@ export function NetworkRunPanel({
   mode, onMode, splitOnly, copies, onCopies, seed, onSeed, node, onNode, pool,
   parts, onParts, baseline, onBaseline, coordinator, onCoordinator, maxParts, healthyCount,
   partitionPlan, planning, submitting, hasErrors, offeredPackets, notice,
-  onStartWatch, onRunReplicate, onPreviewSplit, onRunSplit, onGenerate, grid, onGrid,
+  onStartWatch, onRunReplicate, onPreviewSplit, onRunSplit, onGenerate, grid, onGrid, regions, onRegions, onGenerateRegions,
   advancedOpen, onAdvancedOpen, viewLocked, scenarioDuration,
 }: Props) {
   const outlook = partitionPlan ? splitOutlook(offeredPackets, partitionPlan.windows) : null;
@@ -164,6 +168,7 @@ export function NetworkRunPanel({
         </div>
         <button className="button button--quiet" type="button" onClick={onGenerate}>Generate and replace the canvas</button>
       </details>
+      <RegionGenerator options={regions} onOptions={onRegions} seed={seed} onGenerate={onGenerateRegions} />
     </section>
   );
 }

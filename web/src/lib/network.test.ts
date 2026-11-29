@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { needsSplit, SPLIT_LIMITS, type Scenario, eventsByTime, flowSummary, applyNetEvents, playbackSpeeds, checkScenario, cloneScenario, generateGridScenario, HOP_MS, initialLive, nextId, offeredPackets, parseRateSchedule, parseScenario, SAMPLES, toWire, type GridOptions, type NetStreamEvent } from "./network";
+import { estimateOneNodeSeconds, generateRegionsScenario, ONE_NODE_PACKETS_PER_SECOND, type RegionOptions, needsSplit, SPLIT_LIMITS, type Scenario, eventsByTime, flowSummary, applyNetEvents, playbackSpeeds, checkScenario, cloneScenario, generateGridScenario, HOP_MS, initialLive, nextId, offeredPackets, parseRateSchedule, parseScenario, SAMPLES, toWire, type GridOptions, type NetStreamEvent } from "./network";
 
 describe("samples", () => {
   it("are all valid", () => {
@@ -64,6 +64,66 @@ describe("split-run limits", () => {
     expect(checkScenario(ok, "split")).toEqual([]);
     const over = bigScenario(10, 21_000);
     expect(checkScenario(over, "split").join(" ")).toContain("limit 2,000,000");
+  });
+});
+
+describe("multi-region generation", () => {
+  const base: RegionOptions = {
+    regions: 6, accessPerRegion: 4, hostsPerAccess: 6, flowsPerRegion: 40, flowRate: 25,
+    crossShare: 0.1, wanDelay: 0.1, duration: 300, seed: 2026,
+  };
+  const region = (id: string) => id.split("-")[0];
+
+  it("is deterministic for the same options and varies with the seed", () => {
+    expect(JSON.stringify(generateRegionsScenario(base))).toBe(JSON.stringify(generateRegionsScenario(base)));
+    const a = generateRegionsScenario(base).flows.map((f) => `${f.src}>${f.dst}`);
+    const b = generateRegionsScenario({ ...base, seed: 7 }).flows.map((f) => `${f.src}>${f.dst}`);
+    expect(a).not.toEqual(b);
+  });
+
+  it("builds regions of a core pair, access routers and hosts that fit a split run", () => {
+    const sc = generateRegionsScenario(base);
+    expect(sc.nodes.length).toBe(6 * (2 + 4 + 24));
+    for (let i = 1; i <= 6; i += 1) {
+      expect(sc.nodes.some((n) => n.id === `r${i}-c1` && n.kind === "router")).toBe(true);
+      expect(sc.nodes.some((n) => n.id === `r${i}-c2` && n.kind === "router")).toBe(true);
+    }
+    expect(checkScenario(sc, "split")).toEqual([]);
+    expect(needsSplit(sc)).toBe(true);
+  });
+
+  it("uses slow links only between the core routers of different regions", () => {
+    const sc = generateRegionsScenario(base);
+    const slow = sc.links.filter((l) => l.delay >= base.wanDelay);
+    expect(slow.length).toBeGreaterThanOrEqual(base.regions);
+    for (const l of slow) {
+      expect(l.delay).toBe(base.wanDelay);
+      expect(l.a).toMatch(/-c[12]$/);
+      expect(l.b).toMatch(/-c[12]$/);
+      expect(region(l.a)).not.toBe(region(l.b));
+    }
+    for (const l of sc.links.filter((x) => x.delay < base.wanDelay)) expect(region(l.a)).toBe(region(l.b));
+  });
+
+  it("sends the requested share of flows across regions", () => {
+    const local = generateRegionsScenario({ ...base, crossShare: 0 });
+    expect(local.flows.every((f) => region(f.src) === region(f.dst))).toBe(true);
+    const mixed = generateRegionsScenario({ ...base, crossShare: 0.2 });
+    const crossing = mixed.flows.filter((f) => region(f.src) !== region(f.dst)).length / mixed.flows.length;
+    expect(crossing).toBeGreaterThan(0.1);
+    expect(crossing).toBeLessThan(0.3);
+  });
+
+  it("rejects region counts and sizes outside the limits", () => {
+    expect(() => generateRegionsScenario({ ...base, regions: 1 })).toThrow(RangeError);
+    expect(() => generateRegionsScenario({ ...base, regions: 13 })).toThrow(RangeError);
+    expect(() => generateRegionsScenario({ ...base, regions: 8, flowRate: 100 })).toThrow(/2,000,000/);
+    expect(() => generateRegionsScenario({ ...base, regions: 12, flowsPerRegion: 40 })).toThrow(/400 flows/);
+  });
+
+  it("estimates one node's time from the measured packet rate", () => {
+    expect(ONE_NODE_PACKETS_PER_SECOND).toBe(18_000);
+    expect(estimateOneNodeSeconds(bigScenario(10, 18_000))).toBe(100);
   });
 });
 
