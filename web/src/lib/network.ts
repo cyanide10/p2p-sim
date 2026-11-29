@@ -151,6 +151,12 @@ export const DEFAULT_REGION_OPTIONS: Omit<RegionOptions, "seed"> = {
   crossShare: 0.1, wanDelay: 0.15, duration: 300,
 };
 
+/** Which node labels a drawing of this size can show without turning into clutter. */
+export function labelMode(nodeCount: number): "all" | "routers" | "none" {
+  if (nodeCount <= LIMITS.nodes) return "all";
+  return nodeCount <= 300 ? "routers" : "none";
+}
+
 /** Packets one node simulates per second (measured 2026-11-29 in a node container). */
 export const ONE_NODE_PACKETS_PER_SECOND = 18_000;
 

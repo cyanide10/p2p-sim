@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateOneNodeSeconds, generateRegionsScenario, ONE_NODE_PACKETS_PER_SECOND, type RegionOptions, needsSplit, SPLIT_LIMITS, type Scenario, eventsByTime, flowSummary, applyNetEvents, playbackSpeeds, checkScenario, cloneScenario, generateGridScenario, HOP_MS, initialLive, nextId, offeredPackets, parseRateSchedule, parseScenario, SAMPLES, toWire, type GridOptions, type NetStreamEvent } from "./network";
+import { labelMode, estimateOneNodeSeconds, generateRegionsScenario, ONE_NODE_PACKETS_PER_SECOND, type RegionOptions, needsSplit, SPLIT_LIMITS, type Scenario, eventsByTime, flowSummary, applyNetEvents, playbackSpeeds, checkScenario, cloneScenario, generateGridScenario, HOP_MS, initialLive, nextId, offeredPackets, parseRateSchedule, parseScenario, SAMPLES, toWire, type GridOptions, type NetStreamEvent } from "./network";
 
 describe("samples", () => {
   it("are all valid", () => {
@@ -134,6 +134,15 @@ describe("multi-region generation", () => {
   it("estimates one node's time from the measured packet rate", () => {
     expect(ONE_NODE_PACKETS_PER_SECOND).toBe(18_000);
     expect(estimateOneNodeSeconds(bigScenario(10, 18_000))).toBe(100);
+  });
+});
+
+describe("labelMode", () => {
+  it("drops host labels, then all labels, as networks grow", () => {
+    expect(labelMode(60)).toBe("all");
+    expect(labelMode(61)).toBe("routers");
+    expect(labelMode(300)).toBe("routers");
+    expect(labelMode(301)).toBe("none");
   });
 });
 

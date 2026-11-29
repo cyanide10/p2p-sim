@@ -318,6 +318,9 @@ function SpecializedLiveView({ kind, api, runId, record, status, state }: {
         duration={duration}
         running={state === "running"}
       />
+      {pdesStatus?.phase === "baseline" && (
+        <ProgressBar label={`Checking on ${record.coordinator} alone`} done={Math.floor(pdesStatus.baseline_time ?? 0)} total={duration} />
+      )}
 
       {kind === "pdes" && (
         <dl className="figures">
