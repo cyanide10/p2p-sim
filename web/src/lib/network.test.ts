@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventsByTime, flowSummary, applyNetEvents, playbackSpeeds, checkScenario, cloneScenario, generateGridScenario, HOP_MS, initialLive, nextId, offeredPackets, parseRateSchedule, parseScenario, SAMPLES, toWire, type GridOptions, type NetStreamEvent } from "./network";
+import { needsSplit, SPLIT_LIMITS, type Scenario, eventsByTime, flowSummary, applyNetEvents, playbackSpeeds, checkScenario, cloneScenario, generateGridScenario, HOP_MS, initialLive, nextId, offeredPackets, parseRateSchedule, parseScenario, SAMPLES, toWire, type GridOptions, type NetStreamEvent } from "./network";
 
 describe("samples", () => {
   it("are all valid", () => {
@@ -23,6 +23,47 @@ describe("checkScenario", () => {
   it("measures offered traffic at the schedule's peak", () => {
     const sc = cloneScenario(SAMPLES[0].scenario);
     expect(offeredPackets(sc)).toBe((20 + 40 + 15) * 300);
+  });
+});
+
+/** A chain of `routers` routers, each with one host, and one light flow. */
+function bigScenario(routers: number, rate = 1): Scenario {
+  const sc: Scenario = { duration: 100, nodes: [], links: [], flows: [], events: [] };
+  for (let i = 0; i < routers; i += 1) {
+    sc.nodes.push({ id: `r${i}`, kind: "router", x: i, y: 0, service_rate: 100, buffer: 10 }, { id: `h${i}`, kind: "host", x: i, y: 10 });
+    sc.links.push({ id: `h${i}-l`, a: `h${i}`, b: `r${i}`, bandwidth: 100, delay: 0.001, buffer: 10 });
+    if (i > 0) sc.links.push({ id: `r${i}-l`, a: `r${i - 1}`, b: `r${i}`, bandwidth: 100, delay: 0.001, buffer: 10 });
+  }
+  sc.flows.push({ id: "f", src: "h0", dst: `h${routers - 1}`, rate, pattern: { type: "constant" } });
+  return sc;
+}
+
+describe("split-run limits", () => {
+  it("allow a 240-node network only when split", () => {
+    const sc = bigScenario(120);
+    expect(checkScenario(sc)).toContain("At most 60 hosts and routers.");
+    expect(checkScenario(sc, "split")).toEqual([]);
+    expect(needsSplit(sc)).toBe(true);
+  });
+
+  it("still stop at the engine's partitioned limits", () => {
+    const sc = bigScenario(1001);
+    expect(sc.nodes.length).toBe(2002);
+    expect(checkScenario(sc, "split")).toContain(`At most ${SPLIT_LIMITS.nodes.toLocaleString()} hosts and routers.`);
+    expect(needsSplit(sc)).toBe(false);
+  });
+
+  it("leave small samples runnable everywhere", () => {
+    const wan = SAMPLES.find((s) => s.id === "wan")!.scenario;
+    expect(needsSplit(wan)).toBe(false);
+  });
+
+  it("raise the traffic limit to 2,000,000 packets when split", () => {
+    const ok = bigScenario(10, 19_000); // 1,900,000 packets over 100 s
+    expect(checkScenario(ok).join(" ")).toContain("limit 150,000");
+    expect(checkScenario(ok, "split")).toEqual([]);
+    const over = bigScenario(10, 21_000);
+    expect(checkScenario(over, "split").join(" ")).toContain("limit 2,000,000");
   });
 });
 

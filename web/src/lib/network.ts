@@ -64,6 +64,10 @@ export interface GridOptions {
 
 // Mirrors netsim.py's limits.
 export const LIMITS = { nodes: 60, links: 120, flows: 40, events: 60, duration: 3600, offered: 150_000, streamRate: 150, streamWallSeconds: 3600 };
+// Mirrors netsim.py validate(partitioned=True): a split run never runs the
+// whole network in one process per partition step, so it may be far larger.
+const SINGLE_LIMITS = LIMITS;
+export const SPLIT_LIMITS = { nodes: 2_000, links: 6_000, flows: 400, events: 200, duration: 3600, offered: 2_000_000 };
 export const FLOW_COLORS = 8; // categorical slots; later flows fold into gray
 
 export function flowSlot(index: number): string {
@@ -237,14 +241,16 @@ export function allIds(sc: Scenario): string[] {
 }
 
 /** Client-side checks; the node re-validates with the simulator itself. */
-export function checkScenario(sc: Scenario): string[] {
+export function checkScenario(sc: Scenario, limits: "single" | "split" = "single"): string[] {
+  const LIMITS = limits === "split" ? SPLIT_LIMITS : SINGLE_LIMITS;
   const errors: string[] = [];
   const nodes = new Map(sc.nodes.map((n) => [n.id, n]));
   if (!(sc.duration > 0) || sc.duration > LIMITS.duration) errors.push(`Duration must be between 0 and ${LIMITS.duration} s.`);
-  if (sc.nodes.length > LIMITS.nodes) errors.push(`At most ${LIMITS.nodes} hosts and routers.`);
-  if (sc.links.length > LIMITS.links) errors.push(`At most ${LIMITS.links} links.`);
+  if (sc.nodes.length > LIMITS.nodes) errors.push(`At most ${LIMITS.nodes.toLocaleString()} hosts and routers.`);
+  if (sc.links.length > LIMITS.links) errors.push(`At most ${LIMITS.links.toLocaleString()} links.`);
   if (sc.flows.length === 0) errors.push("Add at least one flow (a host sending to another host).");
-  if (sc.flows.length > LIMITS.flows) errors.push(`At most ${LIMITS.flows} flows.`);
+  if (sc.flows.length > LIMITS.flows) errors.push(`At most ${LIMITS.flows.toLocaleString()} flows.`);
+  if (sc.events.length > LIMITS.events) errors.push(`At most ${LIMITS.events.toLocaleString()} failures.`);
   for (const r of sc.nodes.filter((n) => n.kind === "router")) {
     if (!((r.service_rate ?? 0) > 0)) errors.push(`Router ${r.id}: service rate must be greater than zero.`);
     if (!((r.buffer ?? 0) >= 1)) errors.push(`Router ${r.id}: buffer must be at least 1.`);
@@ -270,6 +276,11 @@ export function checkScenario(sc: Scenario): string[] {
   const offered = offeredPackets(sc);
   if (offered > LIMITS.offered) errors.push(`Too much traffic for one run (about ${Math.round(offered).toLocaleString()} packets, limit ${LIMITS.offered.toLocaleString()}); lower the rates or the duration.`);
   return errors;
+}
+
+/** True when a network is too big for one process but fine as a split run. */
+export function needsSplit(sc: Scenario): boolean {
+  return checkScenario(sc).length > 0 && checkScenario(sc, "split").length === 0;
 }
 
 /** The scenario as sent to the nodes. Positions are kept so a run can be redrawn. */

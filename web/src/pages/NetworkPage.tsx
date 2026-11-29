@@ -9,7 +9,7 @@ import { Notice, PageHeading } from "../components/PagePrimitives";
 import { NetworkRunPanel } from "../components/NetworkRunPanel";
 import { TopologyCanvas, type Selection, type Tool } from "../components/TopologyCanvas";
 import {
-  checkScenario, cloneScenario, eventsByTime, flowSlot, flowSummary, generateGridScenario, nextId, offeredPackets, parseScenario,
+  checkScenario, cloneScenario, needsSplit, eventsByTime, flowSlot, flowSummary, generateGridScenario, nextId, offeredPackets, parseScenario,
   SAMPLES, toWire, type Flow, type FlowPattern, type GridOptions, type Scenario,
 } from "../lib/network";
 import { loadSavedNetwork, saveNetworkScenario } from "../lib/networkStorage";
@@ -152,7 +152,10 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
 
   useEffect(() => { setPartitionPlan(null); }, [sc, parts, coordinator]);
 
-  const errors = checkScenario(sc);
+  // A network too big for one process can still run split across the pool.
+  const splitOnly = needsSplit(sc);
+  const errors = checkScenario(sc, splitOnly ? "split" : "single");
+  useEffect(() => { if (splitOnly) setRunMode("split"); }, [splitOnly]);
   const maxParts = Math.min(pool.filter((node) => node.healthy).length, sc.nodes.filter((node) => node.kind === "router").length);
   const flowIndex = Object.fromEntries(sc.flows.map((f, i) => [f.id, i]));
   const hosts = sc.nodes.filter((n) => n.kind === "host");
@@ -230,7 +233,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
 
   // ---- Run handlers --------------------------------------------------------
   const startLive = () => {
-    if (errors.length || !liveNode) return;
+    if (splitOnly || errors.length || !liveNode) return;
     setSelected(null);
     setNotice(null);
     setView("live");
@@ -238,7 +241,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
   };
 
   const runCluster = async () => {
-    if (errors.length || !coordinator) return;
+    if (splitOnly || errors.length || !coordinator) return;
     setSubmitting(true);
     setNotice(null);
     try {
@@ -347,8 +350,9 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
 
       {/* Single Run panel — replaces the old run bar + PDES panel */}
       <NetworkRunPanel
-        mode={runMode}
+        mode={splitOnly ? "split" : runMode}
         onMode={setRunMode}
+        splitOnly={splitOnly}
         copies={copies}
         onCopies={setCopies}
         seed={seed}
