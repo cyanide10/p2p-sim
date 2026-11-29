@@ -64,8 +64,7 @@ export interface GridOptions {
 
 // Mirrors netsim.py's limits.
 export const LIMITS = { nodes: 60, links: 120, flows: 40, events: 60, duration: 3600, offered: 150_000, streamRate: 150, streamWallSeconds: 3600 };
-// Mirrors netsim.py validate(partitioned=True): a split run never runs the
-// whole network in one process per partition step, so it may be far larger.
+// Mirrors netsim.py validate(partitioned=True).
 const SINGLE_LIMITS = LIMITS;
 export const SPLIT_LIMITS = { nodes: 2_000, links: 6_000, flows: 400, events: 200, duration: 3600, offered: 2_000_000 };
 export const FLOW_COLORS = 8; // categorical slots; later flows fold into gray

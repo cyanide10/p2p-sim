@@ -264,13 +264,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
   };
 
   const generateRegions = () => {
-    let generated: Scenario;
-    try {
-      generated = generateRegionsScenario({ ...regionOptions, seed });
-    } catch (cause) {
-      setNotice({ kind: "error", text: cause instanceof Error ? cause.message : "Could not generate the network." });
-      return;
-    }
+    const generated = generateRegionsScenario({ ...regionOptions, seed });
     confirmAndReplace(`a generated network of ${generated.nodes.length} nodes in ${regionOptions.regions} regions`,
       `Generated ${regionOptions.regions} regions with ${generated.nodes.length} hosts and routers and ${generated.flows.length} seeded flows.`, generated, () => {
         setParts(Math.max(1, Math.min(pool.filter((node) => node.healthy).length, regionOptions.regions)));
