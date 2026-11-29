@@ -23,11 +23,15 @@ the split run taking a fraction of that, and **identical results**.
 - **The GUI enforces only the small limits.** `web/src/lib/network.ts`
   `LIMITS` (60 nodes, 150,000 packets) gates every action, split included, and
   the grid generator.
-- **The one-node baseline cannot run past 30 s.** `runBaseline`
-  (`node/internal/pdes/coordinator.go:616`) sends the whole simulation as one
-  step request through the peer client, whose timeout is `RequestTimeout`
-  (30 s, `node/internal/config/config.go:58`). A heavy network fails the whole
-  split run at the baseline.
+- **The one-node baseline cannot run past 60 s.** (Corrected 2026-11-29
+  while planning; the first draft blamed the 30 s request timeout, but the
+  baseline steps the coordinator's own worker under the run's 1 h context.)
+  `runBaseline` (`node/internal/pdes/coordinator.go:616`) steps the whole
+  simulation in one call. The worker reaper (`node/internal/pdes/host.go:203`)
+  closes any session whose `lastActive` is 60 s old, and `lastActive` is only
+  refreshed after a step returns, so a step over 60 s has its worker closed as
+  soon as it finishes and the run fails. The fix is in the reaper (skip busy
+  sessions); slicing the baseline is kept for progress reporting.
 - **Throughput measured on 2026-11-29** inside a node container: about 18,000
   packets/s (113k packets, 4 to 5 hops, 6.3 s, 44 MB peak RSS). So 2 million
   packets is roughly 2 to 3 minutes on one node, well within 768 MB.
@@ -71,7 +75,7 @@ the split run taking a fraction of that, and **identical results**.
 
 ### 1. Baseline that can run for minutes (node, Go)
 
-`runBaseline` steps the single-partition worker in **slices of simulated time**
+First, the reaper must skip a session that is busy in a step. Then `runBaseline` steps the single-partition worker in **slices of simulated time**
 instead of one request to the end, so no request approaches the 30 s timeout.
 Each slice is an ordinary step request (`StepRequest{Until: t}`), the same
 operation split runs already use per window. Slice sizing is the builder's
