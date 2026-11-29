@@ -194,6 +194,12 @@ type recordingWorker struct {
 	mu      *sync.Mutex
 	gate    chan struct{}
 	reached chan struct{}
+	opened  OpenRequest
+}
+
+func (w *recordingWorker) Open(_ context.Context, req OpenRequest) error {
+	w.opened = req
+	return nil
 }
 
 func (w *recordingWorker) Step(ctx context.Context, req StepRequest) (StepResponse, error) {
@@ -253,6 +259,10 @@ func TestBaselineStepsInSlicesAndReportsProgress(t *testing.T) {
 	defer mu.Unlock()
 	if len(workers) != 2 {
 		t.Fatalf("opened %d workers; want distributed + baseline", len(workers))
+	}
+	if workers[0].opened.MetricsOnly || !workers[1].opened.MetricsOnly {
+		t.Fatalf("metrics_only: distributed=%v baseline=%v; only the baseline skips merge state",
+			workers[0].opened.MetricsOnly, workers[1].opened.MetricsOnly)
 	}
 	untils := *workers[1].untils
 	if len(untils) < 2 || untils[len(untils)-1] != 1 {

@@ -132,6 +132,7 @@ func TestProcessWorkerSpeaksJSONLines(t *testing.T) {
 	script := filepath.Join(t.TempDir(), "fake-worker.sh")
 	body := "#!/bin/sh\n" +
 		"read -r open_request\n" +
+		"case \"$open_request\" in *'\"metrics_only\":true'*) ;; *) exit 3;; esac\n" +
 		"printf '%s\\n' '{\"ok\":true}'\n" +
 		"read -r step_request\n" +
 		"printf '%s\\n' '{\"outbound\":[],\"compute_s\":0.01,\"events\":2}'\n" +
@@ -143,7 +144,7 @@ func TestProcessWorkerSpeaksJSONLines(t *testing.T) {
 	worker := &ProcessWorker{Python: shell, Script: script}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	if err := worker.Open(ctx, OpenRequest{Scenario: json.RawMessage(`{"duration":1}`)}); err != nil {
+	if err := worker.Open(ctx, OpenRequest{Scenario: json.RawMessage(`{"duration":1}`), MetricsOnly: true}); err != nil {
 		t.Fatal(err)
 	}
 	step, err := worker.Step(ctx, StepRequest{Until: 0.5, Inbound: []ArrivalRecord{}})

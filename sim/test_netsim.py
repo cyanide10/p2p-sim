@@ -316,6 +316,26 @@ def test_cli_modes():
     assert bad.returncode == 1 and bad.stdout == "" and "invalid scenario" in bad.stderr
 
 
+def test_partition_cli_metrics_only_finish_omits_state():
+    # The one-node baseline only needs metrics; a big network's merge state
+    # runs to over 100 MB, so a metrics-only worker must not send it.
+    plan = partition_plan(validate(DIAMOND, partitioned=True), 1)
+    requests = [
+        {"op": "open", "scenario": DIAMOND, "plan": plan, "part": 0, "seed": 4, "metrics_only": True},
+        {"op": "step", "until": DIAMOND["duration"], "inbound": []},
+        {"op": "finish"},
+    ]
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--partition"],
+        input="".join(json.dumps(request) + "\n" for request in requests),
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    finished = json.loads(result.stdout.splitlines()[2])
+    assert "state" not in finished
+    assert finished["metrics"] == run_replication(DIAMOND, 4)["metrics"]
+
+
 def test_partition_cli_json_lines_protocol():
     plan = partition_plan(validate(DIAMOND, partitioned=True), 1)
     requests = [

@@ -680,7 +680,7 @@ func (m *Manager) runBaseline(ctx context.Context, run *Run, distributed json.Ra
 	}
 	id := run.ID + "-baseline"
 	peer := peers.Peer{ID: m.selfID}
-	if err := m.open(ctx, peer, id, OpenRequest{Scenario: run.Scenario, Plan: plan, Part: 0, Seed: run.Seed}); err != nil {
+	if err := m.open(ctx, peer, id, OpenRequest{Scenario: run.Scenario, Plan: plan, Part: 0, Seed: run.Seed, MetricsOnly: true}); err != nil {
 		m.setFailed(run, fmt.Errorf("open baseline: %w", err))
 		return
 	}
