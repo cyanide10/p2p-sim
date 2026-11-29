@@ -173,21 +173,9 @@ Updated 2026-11-29.
 
 1. **Attack runs** (one node and split) from the new form have not been run on
    the real stack; their pages were checked with fixture data only.
-2. **Flows table clips its last column** on the run page's Live tab
-   ("Watch the traffic", 1440 px): the fourth header shows only "D". Seen on
-   2026-11-29 with the Three-site WAN sample (27 flows).
-3. **Live stream speed cap:** a 0.25× default is accepted, but busy scenarios
-   reject faster speeds (the node caps packets per second; the WAN sample at
-   50× is refused with "21600 packets per second at this speed exceeds 150").
-   Check that the speed picker shows that message clearly rather than a raw
-   error.
-4. **Mode tabs overflow at 390 px.** On the Network page the run panel's
-   tabs scroll sideways and hide **Split one copy**. A network that needs a
-   split run selects that tab on its own, so the selected tab is off screen.
-   The overflow predates the big-network work.
-5. Report "key figures" (`.figures`) are still plain paper; a natural next step
+2. Report "key figures" (`.figures`) are still plain paper; a natural next step
    is the same Readout treatment used on Overview and Nodes, if wanted.
-6. The guideline audit (Vercel web interface guidelines) kept sentence case on
+3. The guideline audit (Vercel web interface guidelines) kept sentence case on
    purpose instead of Title Case; that is a design choice, not an omission.
 
 ## Change log
@@ -217,3 +205,16 @@ Updated 2026-11-29.
     103.5 s, split 49.5 s, 2.09x. Both runs reported identical results. Each
     node computed for about 33 s and waited for 2 to 5 s. Worker start-up and
     the merge of results take most of the remaining split time.
+- **2026-11-29 (open items):** fixed two items from "Still open".
+  - The player's flows table no longer clips its last column. The rail is
+    380 px wide instead of 320 px, its table has narrower cell padding, and a
+    flow name longer than 14 characters ends in an ellipsis and shows in full
+    on hover. Measured on the WAN sample: the table was 372 px wide in a
+    320 px rail; it is now 380 px in a 380 px rail at both 1440 px and 1101 px.
+  - Below 720 px the run panel's mode tabs share the width and wrap their
+    labels, so **Split one copy** stays on screen at 390 px. It ended at
+    x = 505 before the fix and ends at x = 373 now.
+  - The live-stream speed cap needed no change. `playbackSpeeds` offers only
+    speeds the node accepts (the WAN sample gets 0.25× only), and a refusal
+    shows the node's own sentence, such as "21600 packets per second at this
+    speed exceeds 150; lower the speed".
