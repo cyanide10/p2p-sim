@@ -17,3 +17,5 @@ config/peers.tailnet.yaml
 # verify skill: its npm deps and the evidence it captures
 .claude/skills/verify/.deps/
 /tmp/verify/
+.claude/skills/partition-host-lifecycle/.tools/
+.claude/skills/partition-host-lifecycle/.runs/

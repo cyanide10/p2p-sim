@@ -87,7 +87,9 @@ func (h *Host) Open(ctx context.Context, run string, req OpenRequest) error {
 		return errors.New("partition host is closed")
 	}
 	session.worker, session.release = worker, release
+	h.setBusy(session, true)
 	err = worker.Open(ctx, req)
+	h.setBusy(session, false)
 	if err != nil {
 		_ = worker.Close()
 		session.worker, session.release = nil, nil

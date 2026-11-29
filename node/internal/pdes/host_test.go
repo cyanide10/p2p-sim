@@ -194,3 +194,23 @@ func TestHostKeepsWorkerBusyLongerThanIdleTimeout(t *testing.T) {
 		t.Fatalf("finish after a long step: %v", err)
 	}
 }
+
+type slowOpenWorker struct{ fakeWorker }
+
+func (w *slowOpenWorker) Open(ctx context.Context, req OpenRequest) error {
+	time.Sleep(60 * time.Millisecond)
+	return w.fakeWorker.Open(ctx, req)
+}
+
+func TestHostKeepsWorkerAfterOpenLongerThanIdleTimeout(t *testing.T) {
+	worker := &slowOpenWorker{fakeWorker{closedCh: make(chan struct{})}}
+	host := NewHost(context.Background(), func() Worker { return worker }, newFakeSlots(1), 40*time.Millisecond)
+	defer host.Close()
+	if err := host.Open(context.Background(), "run-slow-open", OpenRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(15 * time.Millisecond)
+	if _, err := host.Step(context.Background(), "run-slow-open", StepRequest{Until: 1}); err != nil {
+		t.Fatalf("first step 15 ms after a slow open: %v", err)
+	}
+}
