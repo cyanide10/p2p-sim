@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { DROP_MS, dropLabel, flowSlot, HOP_MS, type NetLiveState, type Scenario } from "../lib/network";
+import { DROP_MS, dropLabel, flowSlot, HOP_MS, labelMode, type NetLiveState, type Scenario } from "../lib/network";
 import { partitionClassForNode } from "../lib/pdes";
 
 export type Tool = "select" | "host" | "router" | "link" | "delete";
@@ -41,6 +41,7 @@ export function TopologyCanvas(props: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{ id: string; dx: number; dy: number } | null>(null);
   const nodes = new Map(scenario.nodes.map((n) => [n.id, n]));
+  const labels = labelMode(scenario.nodes.length);
   const down = new Set(live?.down ?? []);
   const editing = mode === "edit";
   // Outside the editor, frame the network itself instead of the whole drawing area.
@@ -142,6 +143,7 @@ export function TopologyCanvas(props: Props) {
 
       {scenario.nodes.map((n) => {
         const isDown = down.has(n.id);
+        const showLabel = labels === "all" || (labels === "routers" && n.kind === "router");
         const isSel = selected?.kind === "node" && selected.id === n.id;
         const isPending = pendingLink === n.id;
         const routerLive = mode === "live" ? live?.routers[n.id] : undefined;
@@ -153,14 +155,14 @@ export function TopologyCanvas(props: Props) {
           : `${n.id} · host${partition !== undefined ? ` · partition ${partition}` : ""}`;
         return (
           <g key={n.id} className={`topo-node topo-${n.kind} ${isDown ? "is-down" : ""} ${isSel ? "is-selected" : ""} ${isPending ? "is-pending" : ""} ${partitionAssignment ? partitionClassForNode(n.id, partitionAssignment) : ""}`}
-            transform={`translate(${n.x}, ${n.y})`} onPointerDown={(e) => onNodeDown(e, n.id)}>
+            transform={`translate(${n.x}, ${n.y})${n.kind === "host" && labels !== "all" ? " scale(0.55)" : ""}`} onPointerDown={(e) => onNodeDown(e, n.id)}>
             <title>{title}</title>
             {n.kind === "router"
               ? <><circle className="topo-halo" r={31} /><circle className="topo-shape" r={24} style={fillLoad !== undefined && !isDown ? { fill: loadColor(fillLoad) } : undefined} /></>
               : <><rect className="topo-halo" x={-26} y={-22} width={52} height={44} rx={9} /><rect className="topo-shape" x={-20} y={-16} width={40} height={32} rx={5} /></>}
             {n.kind === "router" && <path className={`topo-glyph ${fillLoad !== undefined && fillLoad > 0.5 && !isDown ? "on-dark" : ""}`} d="M-9 -4 L9 -4 M5 -8 L9 -4 L5 0 M9 4 L-9 4 M-5 0 L-9 4 L-5 8" />}
             {n.kind === "host" && <path className="topo-glyph" d="M-10 -7 H10 V5 H-10 Z M-4 9 H4" />}
-            <text className="topo-node-label" y={n.kind === "router" ? 50 : 41} textAnchor="middle">{n.id}</text>
+            {(showLabel || isSel) && <text className="topo-node-label" y={n.kind === "router" ? 50 : 41} textAnchor="middle">{n.id}</text>}
             {routerLive && routerLive.queue > 0 && !isDown && (
               <g className="topo-queue" transform="translate(20, -24)"><rect x={-4} y={-11} width={Math.max(22, 10 + String(routerLive.queue).length * 8)} height={18} rx={9} /><text x={7 + String(routerLive.queue).length * 2} y={2} textAnchor="middle">{routerLive.queue}</text></g>
             )}

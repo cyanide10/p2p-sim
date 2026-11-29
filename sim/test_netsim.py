@@ -123,6 +123,18 @@ def test_single_partition_worker_matches_replication_metrics():
     assert worker.finish()["metrics"] == run_replication(DIAMOND, 42)["metrics"]
 
 
+def test_single_partition_worker_sliced_steps_match_one_step():
+    plan = partition_plan(validate(DIAMOND, partitioned=True), 1)
+    whole = PartitionWorker(DIAMOND, plan, 0, 42)
+    whole.step(DIAMOND["duration"], [])
+    sliced = PartitionWorker(DIAMOND, plan, 0, 42)
+    duration = DIAMOND["duration"]
+    bounds = sorted({e["t"] for e in DIAMOND["events"]} | {duration * i / 7 for i in range(1, 7)} | {duration})
+    for until in bounds:
+        sliced.step(until, [])
+    assert sliced.finish()["metrics"] == whole.finish()["metrics"]
+
+
 @pytest.mark.parametrize("parts", [2, 3, 4])
 def test_partitioned_metrics_match_single_process_with_failures(parts):
     scenario = copy.deepcopy(DIAMOND)
@@ -300,6 +312,24 @@ def test_cli_modes():
     assert json.loads(plan.stdout)["load"] == [4]
     bad = _cli(["--validate"], {"duration": 1})
     assert bad.returncode == 1 and bad.stdout == "" and "invalid scenario" in bad.stderr
+
+
+def test_partition_cli_metrics_only_finish_omits_state():
+    plan = partition_plan(validate(DIAMOND, partitioned=True), 1)
+    requests = [
+        {"op": "open", "scenario": DIAMOND, "plan": plan, "part": 0, "seed": 4, "metrics_only": True},
+        {"op": "step", "until": DIAMOND["duration"], "inbound": []},
+        {"op": "finish"},
+    ]
+    result = subprocess.run(
+        [sys.executable, str(SCRIPT), "--partition"],
+        input="".join(json.dumps(request) + "\n" for request in requests),
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    finished = json.loads(result.stdout.splitlines()[2])
+    assert "state" not in finished
+    assert finished["metrics"] == run_replication(DIAMOND, 4)["metrics"]
 
 
 def test_partition_cli_json_lines_protocol():

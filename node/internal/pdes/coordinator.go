@@ -74,8 +74,11 @@ type Status struct {
 	Totals       PacketTotals     `json:"totals"`
 	CutTraffic   map[string]int64 `json:"cut_traffic"`
 	Live         *LiveLoad        `json:"live,omitempty"`
-	FailedNode   string           `json:"failed_node,omitempty"`
-	Error        string           `json:"error,omitempty"`
+	// BaselineTime is the simulated time the one-node baseline has reached,
+	// reported only while Phase is "baseline".
+	BaselineTime float64 `json:"baseline_time,omitempty"`
+	FailedNode   string  `json:"failed_node,omitempty"`
+	Error        string  `json:"error,omitempty"`
 }
 
 type Report struct {
@@ -162,6 +165,7 @@ type Run struct {
 	state            string
 	phase            string
 	simulatedTime    float64
+	baselineTime     float64
 	windowsDone      int
 	failedNode       string
 	err              string
@@ -187,13 +191,17 @@ func (r *Run) Done() <-chan struct{} { return r.done }
 func (r *Run) Status() Status {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return Status{
+	status := Status{
 		Kind: r.Kind, BatchID: r.ID, Coordinator: r.Coordinator, State: r.state, Phase: r.phase,
 		SimulatedTime: r.simulatedTime, WindowsDone: r.windowsDone, WindowsTotal: r.Plan.Windows,
 		Partitions: cloneTimings(r.partitions), Participants: append([]string(nil), r.participants...),
 		Totals: sumTotals(r.partitions), CutTraffic: cloneCounts(r.cutTraffic), Live: r.live,
 		FailedNode: r.failedNode, Error: r.err,
 	}
+	if r.phase == "baseline" {
+		status.BaselineTime = r.baselineTime
+	}
+	return status
 }
 
 func (r *Run) Report() Report {
@@ -523,6 +531,49 @@ func scenarioDuration(raw json.RawMessage) float64 {
 	return scenario.Duration
 }
 
+const baselinePacketsPerSlice = 50_000
+
+func baselineSlices(duration, offeredPackets float64) []float64 {
+	count := int(math.Ceil(offeredPackets / baselinePacketsPerSlice))
+	count = max(1, min(count, 1000))
+	slices := make([]float64, count)
+	for i := range slices {
+		slices[i] = duration * float64(i+1) / float64(count)
+	}
+	slices[count-1] = duration
+	return slices
+}
+
+func scenarioOffered(raw json.RawMessage) float64 {
+	var scenario struct {
+		Duration float64 `json:"duration"`
+		Flows    []struct {
+			Rate    float64 `json:"rate"`
+			Pattern struct {
+				Type   string `json:"type"`
+				Points []struct {
+					Rate float64 `json:"rate"`
+				} `json:"points"`
+			} `json:"pattern"`
+		} `json:"flows"`
+	}
+	if json.Unmarshal(raw, &scenario) != nil {
+		return 0
+	}
+	peak := 0.0
+	for _, flow := range scenario.Flows {
+		rate := flow.Rate
+		if flow.Pattern.Type == "schedule" {
+			rate = 0
+			for _, point := range flow.Pattern.Points {
+				rate = math.Max(rate, point.Rate)
+			}
+		}
+		peak += rate
+	}
+	return peak * scenario.Duration
+}
+
 func (m *Manager) openWorkers(ctx context.Context, run *Run, participants []peers.Peer, opened []bool) error {
 	var wait sync.WaitGroup
 	var mu sync.Mutex
@@ -621,16 +672,20 @@ func (m *Manager) runBaseline(ctx context.Context, run *Run, distributed json.Ra
 	}
 	id := run.ID + "-baseline"
 	peer := peers.Peer{ID: m.selfID}
-	if err := m.open(ctx, peer, id, OpenRequest{Scenario: run.Scenario, Plan: plan, Part: 0, Seed: run.Seed}); err != nil {
+	if err := m.open(ctx, peer, id, OpenRequest{Scenario: run.Scenario, Plan: plan, Part: 0, Seed: run.Seed, MetricsOnly: true}); err != nil {
 		m.setFailed(run, fmt.Errorf("open baseline: %w", err))
 		return
 	}
 	start := time.Now()
-	_, err = m.step(ctx, peer, id, StepRequest{Until: scenarioDuration(run.Scenario), Inbound: []ArrivalRecord{}})
-	if err != nil {
-		_ = m.delete(peer, id)
-		m.setFailed(run, fmt.Errorf("run baseline: %w", err))
-		return
+	for _, until := range baselineSlices(scenarioDuration(run.Scenario), scenarioOffered(run.Scenario)) {
+		if _, err := m.step(ctx, peer, id, StepRequest{Until: until, Inbound: []ArrivalRecord{}}); err != nil {
+			_ = m.delete(peer, id)
+			m.setFailed(run, fmt.Errorf("run baseline: %w", err))
+			return
+		}
+		run.mu.Lock()
+		run.baselineTime = until
+		run.mu.Unlock()
 	}
 	result, err := m.finish(ctx, peer, id)
 	if err != nil {

@@ -94,6 +94,8 @@ type OpenRequest struct {
 	Plan     Plan            `json:"plan"`
 	Part     int             `json:"part"`
 	Seed     int64           `json:"seed"`
+	// MetricsOnly makes the worker leave its merge state out of the finish reply.
+	MetricsOnly bool `json:"metrics_only,omitempty"`
 }
 
 type FinishResponse struct {

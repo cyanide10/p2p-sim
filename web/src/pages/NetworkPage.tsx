@@ -9,7 +9,7 @@ import { Notice, PageHeading } from "../components/PagePrimitives";
 import { NetworkRunPanel } from "../components/NetworkRunPanel";
 import { TopologyCanvas, type Selection, type Tool } from "../components/TopologyCanvas";
 import {
-  checkScenario, cloneScenario, eventsByTime, flowSlot, flowSummary, generateGridScenario, nextId, offeredPackets, parseScenario,
+  checkScenario, cloneScenario, needsSplit, eventsByTime, flowSlot, flowSummary, generateGridScenario, generateRegionsScenario, DEFAULT_REGION_OPTIONS, type RegionOptions, nextId, offeredPackets, parseScenario,
   SAMPLES, toWire, type Flow, type FlowPattern, type GridOptions, type Scenario,
 } from "../lib/network";
 import { loadSavedNetwork, saveNetworkScenario } from "../lib/networkStorage";
@@ -119,6 +119,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
     topology: "grid", rows: 4, columns: 4, hostsPerRouter: 1, flowCount: 16,
     flowRate: 8, bandwidth: 20, delay: 2, serviceRate: 100, buffer: 50, duration: 600,
   });
+  const [regionOptions, setRegionOptions] = useState<Omit<RegionOptions, "seed">>(DEFAULT_REGION_OPTIONS);
   const [view, setView] = useState<"edit" | "live">("edit");
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [runMode, setRunMode] = useState<"watch" | "replicate" | "split">("watch");
@@ -152,7 +153,9 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
 
   useEffect(() => { setPartitionPlan(null); }, [sc, parts, coordinator]);
 
-  const errors = checkScenario(sc);
+  const splitOnly = needsSplit(sc);
+  const errors = checkScenario(sc, splitOnly ? "split" : "single");
+  useEffect(() => { if (splitOnly) setRunMode("split"); }, [splitOnly]);
   const maxParts = Math.min(pool.filter((node) => node.healthy).length, sc.nodes.filter((node) => node.kind === "router").length);
   const flowIndex = Object.fromEntries(sc.flows.map((f, i) => [f.id, i]));
   const hosts = sc.nodes.filter((n) => n.kind === "host");
@@ -230,7 +233,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
 
   // ---- Run handlers --------------------------------------------------------
   const startLive = () => {
-    if (errors.length || !liveNode) return;
+    if (splitOnly || errors.length || !liveNode) return;
     setSelected(null);
     setNotice(null);
     setView("live");
@@ -238,7 +241,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
   };
 
   const runCluster = async () => {
-    if (errors.length || !coordinator) return;
+    if (splitOnly || errors.length || !coordinator) return;
     setSubmitting(true);
     setNotice(null);
     try {
@@ -257,6 +260,14 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
     confirmAndReplace(`a generated ${grid.topology} of ${generated.nodes.length} nodes`, `Generated a ${grid.topology} with ${generated.nodes.length} nodes and ${generated.flows.length} seeded flows.`, generated, () => {
       setParts(Math.max(1, Math.min(pool.filter((node) => node.healthy).length, generated.nodes.filter((node) => node.kind === "router").length)));
     });
+  };
+
+  const generateRegions = () => {
+    const generated = generateRegionsScenario({ ...regionOptions, seed });
+    confirmAndReplace(`a generated network of ${generated.nodes.length} nodes in ${regionOptions.regions} regions`,
+      `Generated ${regionOptions.regions} regions with ${generated.nodes.length} hosts and routers and ${generated.flows.length} seeded flows.`, generated, () => {
+        setParts(Math.max(1, Math.min(pool.filter((node) => node.healthy).length, regionOptions.regions)));
+      });
   };
 
   const previewPartitions = async () => {
@@ -347,8 +358,9 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
 
       {/* Single Run panel — replaces the old run bar + PDES panel */}
       <NetworkRunPanel
-        mode={runMode}
+        mode={splitOnly ? "split" : runMode}
         onMode={setRunMode}
+        splitOnly={splitOnly}
         copies={copies}
         onCopies={setCopies}
         seed={seed}
@@ -377,6 +389,9 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
         onGenerate={generate}
         grid={grid}
         onGrid={setGrid}
+        regions={regionOptions}
+        onRegions={setRegionOptions}
+        onGenerateRegions={generateRegions}
         advancedOpen={advancedOpen}
         onAdvancedOpen={setAdvancedOpen}
         viewLocked={viewLocked}

@@ -916,8 +916,9 @@ def merge_partition_states(scenario: Any, states: Any) -> dict:
 class PartitionWorker:
     """Stateful one-partition worker used by the JSON-lines protocol."""
 
-    def __init__(self, scenario: Any, plan: dict, part: int, seed: int):
+    def __init__(self, scenario: Any, plan: dict, part: int, seed: int, metrics_only: bool = False):
         self.sc = validate(scenario, partitioned=True)
+        self.metrics_only = metrics_only
         if not isinstance(plan, dict) or plan.get("ok") is not True:
             raise ScenarioError("plan must be a successful partition plan")
         parts = plan.get("parts")
@@ -1037,6 +1038,8 @@ class PartitionWorker:
             raise ScenarioError("worker cannot finish before the run duration")
         self.network.finish()
         self.finished = True
+        if self.metrics_only:
+            return {"metrics": self.network.metrics()}
         return {"metrics": self.network.metrics(), "state": self.network.partition_state()}
 
 
@@ -1184,7 +1187,8 @@ def _partition_protocol() -> int:
                 if worker is not None:
                     raise ScenarioError("worker is already open")
                 worker = PartitionWorker(
-                    request.get("scenario"), request.get("plan"), request.get("part"), request.get("seed")
+                    request.get("scenario"), request.get("plan"), request.get("part"), request.get("seed"),
+                    metrics_only=request.get("metrics_only") is True,
                 )
                 response = {"ok": True}
             elif op == "step":

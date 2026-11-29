@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { eventsByTime, flowSummary, applyNetEvents, playbackSpeeds, checkScenario, cloneScenario, generateGridScenario, HOP_MS, initialLive, nextId, offeredPackets, parseRateSchedule, parseScenario, SAMPLES, toWire, type GridOptions, type NetStreamEvent } from "./network";
+import { labelMode, estimateOneNodeSeconds, generateRegionsScenario, ONE_NODE_PACKETS_PER_SECOND, type RegionOptions, needsSplit, SPLIT_LIMITS, type Scenario, eventsByTime, flowSummary, applyNetEvents, playbackSpeeds, checkScenario, cloneScenario, generateGridScenario, HOP_MS, initialLive, nextId, offeredPackets, parseRateSchedule, parseScenario, SAMPLES, toWire, type GridOptions, type NetStreamEvent } from "./network";
 
 describe("samples", () => {
   it("are all valid", () => {
-    for (const sample of SAMPLES) expect(checkScenario(sample.scenario), sample.id).toEqual([]);
+    for (const sample of SAMPLES) expect(checkScenario(sample.scenario, needsSplit(sample.scenario) ? "split" : "single"), sample.id).toEqual([]);
+  });
+
+  it("include a backbone that only a split run can take, at 1.5 to 3.5 minutes on one node", () => {
+    const backbone = SAMPLES.find((s) => s.id === "backbone");
+    expect(backbone?.label).toBe("Large multi-region backbone (split runs)");
+    expect(needsSplit(backbone!.scenario)).toBe(true);
+    expect(checkScenario(backbone!.scenario, "split")).toEqual([]);
+    const seconds = estimateOneNodeSeconds(backbone!.scenario);
+    expect(seconds).toBeGreaterThanOrEqual(90);
+    expect(seconds).toBeLessThanOrEqual(200);
   });
 });
 
@@ -23,6 +33,142 @@ describe("checkScenario", () => {
   it("measures offered traffic at the schedule's peak", () => {
     const sc = cloneScenario(SAMPLES[0].scenario);
     expect(offeredPackets(sc)).toBe((20 + 40 + 15) * 300);
+  });
+});
+
+function bigScenario(routers: number, rate = 1): Scenario {
+  const sc: Scenario = { duration: 100, nodes: [], links: [], flows: [], events: [] };
+  for (let i = 0; i < routers; i += 1) {
+    sc.nodes.push({ id: `r${i}`, kind: "router", x: i, y: 0, service_rate: 100, buffer: 10 }, { id: `h${i}`, kind: "host", x: i, y: 10 });
+    sc.links.push({ id: `h${i}-l`, a: `h${i}`, b: `r${i}`, bandwidth: 100, delay: 0.001, buffer: 10 });
+    if (i > 0) sc.links.push({ id: `r${i}-l`, a: `r${i - 1}`, b: `r${i}`, bandwidth: 100, delay: 0.001, buffer: 10 });
+  }
+  sc.flows.push({ id: "f", src: "h0", dst: `h${routers - 1}`, rate, pattern: { type: "constant" } });
+  return sc;
+}
+
+describe("split-run limits", () => {
+  it("allow a 240-node network only when split", () => {
+    const sc = bigScenario(120);
+    expect(checkScenario(sc)).toContain("At most 60 hosts and routers.");
+    expect(checkScenario(sc, "split")).toEqual([]);
+    expect(needsSplit(sc)).toBe(true);
+  });
+
+  it("still stop at the engine's partitioned limits", () => {
+    const sc = bigScenario(1001);
+    expect(sc.nodes.length).toBe(2002);
+    expect(checkScenario(sc, "split")).toContain(`At most ${SPLIT_LIMITS.nodes.toLocaleString()} hosts and routers.`);
+    expect(needsSplit(sc)).toBe(false);
+  });
+
+  it("leave small samples runnable everywhere", () => {
+    const wan = SAMPLES.find((s) => s.id === "wan")!.scenario;
+    expect(needsSplit(wan)).toBe(false);
+  });
+
+  it("raise the traffic limit to 2,000,000 packets when split", () => {
+    const ok = bigScenario(10, 19_000);
+    expect(checkScenario(ok).join(" ")).toContain("limit 150,000");
+    expect(checkScenario(ok, "split")).toEqual([]);
+    const over = bigScenario(10, 21_000);
+    expect(checkScenario(over, "split").join(" ")).toContain("limit 2,000,000");
+  });
+});
+
+describe("simulator value limits", () => {
+  it("flag rates, capacities, delays and buffers the simulator rejects", () => {
+    const sc = bigScenario(3);
+    sc.nodes[0].service_rate = 2e6;
+    sc.nodes[0].buffer = 20_000;
+    sc.links[0].bandwidth = 2e6;
+    sc.links[0].delay = 61;
+    sc.links[0].buffer = 20_000;
+    sc.flows[0].rate = 2e5;
+    sc.flows.push({ id: "s", src: "h0", dst: "h2", rate: 1, pattern: { type: "schedule", interpolate: "step", points: [{ t: 0, rate: 2e5 }] } });
+    const errors = checkScenario(sc, "split").join(" ");
+    expect(errors).toContain("Router r0: service rate must be at most 1,000,000.");
+    expect(errors).toContain("Router r0: buffer must be at most 10,000.");
+    expect(errors).toContain("Link h0-l: bandwidth must be at most 1,000,000.");
+    expect(errors).toContain("Link h0-l: delay must be at most 60 s.");
+    expect(errors).toContain("Link h0-l: buffer must be at most 10,000.");
+    expect(errors).toContain("Flow f: rate must be at most 100,000 packets/s.");
+    expect(errors).toContain("Flow s: rate must be at most 100,000 packets/s.");
+  });
+});
+
+describe("multi-region generation", () => {
+  const base: RegionOptions = {
+    regions: 6, accessPerRegion: 4, hostsPerAccess: 6, flowsPerRegion: 40, flowRate: 25,
+    crossShare: 0.1, wanDelay: 0.1, duration: 300, seed: 2026,
+  };
+  const region = (id: string) => id.split("-")[0];
+
+  it("is deterministic for the same options and varies with the seed", () => {
+    expect(JSON.stringify(generateRegionsScenario(base))).toBe(JSON.stringify(generateRegionsScenario(base)));
+    const a = generateRegionsScenario(base).flows.map((f) => `${f.src}>${f.dst}`);
+    const b = generateRegionsScenario({ ...base, seed: 7 }).flows.map((f) => `${f.src}>${f.dst}`);
+    expect(a).not.toEqual(b);
+  });
+
+  it("builds regions of a core pair, access routers and hosts that fit a split run", () => {
+    const sc = generateRegionsScenario(base);
+    expect(sc.nodes.length).toBe(6 * (2 + 4 + 24));
+    for (let i = 1; i <= 6; i += 1) {
+      expect(sc.nodes.some((n) => n.id === `r${i}-c1` && n.kind === "router")).toBe(true);
+      expect(sc.nodes.some((n) => n.id === `r${i}-c2` && n.kind === "router")).toBe(true);
+    }
+    expect(checkScenario(sc, "split")).toEqual([]);
+    expect(needsSplit(sc)).toBe(true);
+  });
+
+  it("uses slow links only between the core routers of different regions", () => {
+    const sc = generateRegionsScenario(base);
+    const slow = sc.links.filter((l) => l.delay >= base.wanDelay);
+    expect(slow.length).toBeGreaterThanOrEqual(base.regions);
+    for (const l of slow) {
+      expect(l.delay).toBe(base.wanDelay);
+      expect(l.a).toMatch(/-c[12]$/);
+      expect(l.b).toMatch(/-c[12]$/);
+      expect(region(l.a)).not.toBe(region(l.b));
+    }
+    for (const l of sc.links.filter((x) => x.delay < base.wanDelay)) expect(region(l.a)).toBe(region(l.b));
+  });
+
+  it("sends the requested share of flows across regions", () => {
+    const local = generateRegionsScenario({ ...base, crossShare: 0 });
+    expect(local.flows.every((f) => region(f.src) === region(f.dst))).toBe(true);
+    const mixed = generateRegionsScenario({ ...base, crossShare: 0.2 });
+    const crossing = mixed.flows.filter((f) => region(f.src) !== region(f.dst)).length / mixed.flows.length;
+    expect(crossing).toBeGreaterThan(0.1);
+    expect(crossing).toBeLessThan(0.3);
+  });
+
+  it("rejects region counts and sizes outside the limits", () => {
+    expect(() => generateRegionsScenario({ ...base, regions: 1 })).toThrow(RangeError);
+    expect(() => generateRegionsScenario({ ...base, regions: 13 })).toThrow(RangeError);
+    expect(() => generateRegionsScenario({ ...base, regions: 8, flowRate: 100 })).toThrow(/2,000,000/);
+    expect(() => generateRegionsScenario({ ...base, regions: 12, flowsPerRegion: 40 })).toThrow(/400 flows/);
+  });
+
+  it("never builds a network the simulator would reject", () => {
+    expect(() => generateRegionsScenario({ ...base, regions: 2, flowRate: 200_000, duration: 5 })).toThrow(/100,000/);
+    expect(() => generateRegionsScenario({ ...base, regions: 2, accessPerRegion: 8, hostsPerAccess: 8, flowsPerRegion: 200, flowRate: 5000, duration: 1 }))
+      .toThrow(/1,000,000/);
+  });
+
+  it("estimates one node's time from the measured packet rate", () => {
+    expect(ONE_NODE_PACKETS_PER_SECOND).toBe(18_000);
+    expect(estimateOneNodeSeconds(bigScenario(10, 18_000))).toBe(100);
+  });
+});
+
+describe("labelMode", () => {
+  it("drops host labels, then all labels, as networks grow", () => {
+    expect(labelMode(60)).toBe("all");
+    expect(labelMode(61)).toBe("routers");
+    expect(labelMode(300)).toBe("routers");
+    expect(labelMode(301)).toBe("none");
   });
 });
 

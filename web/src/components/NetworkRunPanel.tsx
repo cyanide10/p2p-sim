@@ -1,13 +1,15 @@
 import { LoaderCircle } from "lucide-react";
 import type { ReactNode } from "react";
 import { NodePicker } from "./Signals";
-import type { GridOptions } from "../lib/network";
+import type { GridOptions, RegionOptions } from "../lib/network";
+import { RegionGenerator } from "./RegionGenerator";
 import { splitOutlook } from "../lib/pdes";
 
 interface Props {
   /** Which mode is active: watch one copy, replicate across nodes, or split across nodes. */
   mode: "watch" | "replicate" | "split";
   onMode: (mode: "watch" | "replicate" | "split") => void;
+  splitOnly: boolean;
   copies: number;
   onCopies: (value: number) => void;
   seed: number;
@@ -36,6 +38,9 @@ interface Props {
   onRunSplit: () => void;
   onGenerate: () => void;
   grid: Omit<GridOptions, "seed">;
+  regions: Omit<RegionOptions, "seed">;
+  onRegions: (value: Omit<RegionOptions, "seed">) => void;
+  onGenerateRegions: () => void;
   onGrid: (value: Omit<GridOptions, "seed">) => void;
   advancedOpen: boolean;
   onAdvancedOpen: (open: boolean) => void;
@@ -50,10 +55,10 @@ const MODES: Array<{ id: "watch" | "replicate" | "split"; label: string; hint: s
 ];
 
 export function NetworkRunPanel({
-  mode, onMode, copies, onCopies, seed, onSeed, node, onNode, pool,
+  mode, onMode, splitOnly, copies, onCopies, seed, onSeed, node, onNode, pool,
   parts, onParts, baseline, onBaseline, coordinator, onCoordinator, maxParts, healthyCount,
   partitionPlan, planning, submitting, hasErrors, offeredPackets, notice,
-  onStartWatch, onRunReplicate, onPreviewSplit, onRunSplit, onGenerate, grid, onGrid,
+  onStartWatch, onRunReplicate, onPreviewSplit, onRunSplit, onGenerate, grid, onGrid, regions, onRegions, onGenerateRegions,
   advancedOpen, onAdvancedOpen, viewLocked, scenarioDuration,
 }: Props) {
   const outlook = partitionPlan ? splitOutlook(offeredPackets, partitionPlan.windows) : null;
@@ -66,7 +71,7 @@ export function NetworkRunPanel({
         {MODES.map((item) => (
           <button key={item.id} type="button" role="tab" aria-selected={mode === item.id}
             className={mode === item.id ? "is-active" : ""}
-            onClick={() => !viewLocked && onMode(item.id)} disabled={viewLocked && mode !== item.id}>
+            onClick={() => !viewLocked && onMode(item.id)} disabled={(viewLocked || splitOnly) && mode !== item.id}>
             {item.label}
           </button>
         ))}
@@ -74,6 +79,7 @@ export function NetworkRunPanel({
 
       <div className="run-panel-body" role="tabpanel">
         <p className="run-panel-hint">{active.hint}</p>
+        {splitOnly && <p className="run-panel-hint">This network is too big to run on one node at once. Split it across the pool.</p>}
         <div className="run-panel-controls">
           {mode === "watch"
             ? <NodePicker name="net-live-node" label="Simulated on" pool={pool} value={node} onChange={onNode} disabled={viewLocked} />
@@ -161,6 +167,7 @@ export function NetworkRunPanel({
         </div>
         <button className="button button--quiet" type="button" onClick={onGenerate}>Generate and replace the canvas</button>
       </details>
+      <RegionGenerator options={regions} onOptions={onRegions} seed={seed} onGenerate={onGenerateRegions} />
     </section>
   );
 }

@@ -64,6 +64,9 @@ export interface GridOptions {
 
 // Mirrors netsim.py's limits.
 export const LIMITS = { nodes: 60, links: 120, flows: 40, events: 60, duration: 3600, offered: 150_000, streamRate: 150, streamWallSeconds: 3600 };
+const SINGLE_LIMITS = LIMITS;
+export const VALUE_LIMITS = { rate: 100_000, capacity: 1_000_000, buffer: 10_000, delay: 60 };
+export const SPLIT_LIMITS = { nodes: 2_000, links: 6_000, flows: 400, events: 200, duration: 3600, offered: 2_000_000 };
 export const FLOW_COLORS = 8; // categorical slots; later flows fold into gray
 
 export function flowSlot(index: number): string {
@@ -111,6 +114,152 @@ export function offeredPackets(sc: Scenario): number {
 export function nextId(prefix: string, taken: Iterable<string>): string {
   const used = new Set(taken);
   for (let i = 1; ; i += 1) if (!used.has(`${prefix}${i}`)) return `${prefix}${i}`;
+}
+
+function seededRandom(seed: number): () => number {
+  let state = ((seed % 0x1_0000_0000) ^ Math.floor(seed / 0x1_0000_0000)) >>> 0;
+  if (state === 0) state = 0x6d2b79f5;
+  return () => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return (state >>> 0) / 0x1_0000_0000;
+  };
+}
+
+export interface RegionOptions {
+  regions: number;
+  accessPerRegion: number;
+  hostsPerAccess: number;
+  flowsPerRegion: number;
+  flowRate: number;
+  crossShare: number;
+  wanDelay: number;
+  duration: number;
+  seed: number;
+}
+
+export const DEFAULT_REGION_OPTIONS: Omit<RegionOptions, "seed"> = {
+  regions: 6, accessPerRegion: 4, hostsPerAccess: 6, flowsPerRegion: 40, flowRate: 27,
+  crossShare: 0.1, wanDelay: 0.15, duration: 300,
+};
+
+export function labelMode(nodeCount: number): "all" | "routers" | "none" {
+  if (nodeCount <= LIMITS.nodes) return "all";
+  return nodeCount <= 300 ? "routers" : "none";
+}
+
+export const ONE_NODE_PACKETS_PER_SECOND = 18_000;
+
+export function estimateOneNodeSeconds(sc: Scenario): number {
+  return offeredPackets(sc) / ONE_NODE_PACKETS_PER_SECOND;
+}
+
+export function generateRegionsScenario(options: RegionOptions): Scenario {
+  const { regions, accessPerRegion, hostsPerAccess, flowsPerRegion, flowRate, crossShare, wanDelay, duration, seed } = options;
+  const integerIn = (value: number, low: number, high: number) => Number.isInteger(value) && value >= low && value <= high;
+  if (!integerIn(regions, 2, 12)) throw new RangeError("Regions must be a whole number from 2 to 12.");
+  if (!integerIn(accessPerRegion, 1, 8)) throw new RangeError("Access routers per region must be a whole number from 1 to 8.");
+  if (!integerIn(hostsPerAccess, 1, 8)) throw new RangeError("Hosts per access router must be a whole number from 1 to 8.");
+  if (accessPerRegion * hostsPerAccess < 2) throw new RangeError("Each region needs at least two hosts.");
+  if (!Number.isInteger(flowsPerRegion) || flowsPerRegion < 1) throw new RangeError("Flows per region must be a positive whole number.");
+  if (!(flowRate > 0 && flowRate <= VALUE_LIMITS.rate)) throw new RangeError(`Flow rate must be above 0 and at most ${VALUE_LIMITS.rate.toLocaleString()} packets/s.`);
+  if (!(crossShare >= 0 && crossShare <= 0.5)) throw new RangeError("The share of flows between regions must be from 0 to 0.5.");
+  if (!(wanDelay > 0.005 && wanDelay <= 1)) throw new RangeError("Long-haul delay must be above 5 ms and at most 1 s.");
+  if (!(duration > 0 && duration <= SPLIT_LIMITS.duration)) throw new RangeError(`Duration must be between 0 and ${SPLIT_LIMITS.duration} s.`);
+  if (!Number.isSafeInteger(seed) || seed < 0) throw new RangeError("Generator seed must be a nonnegative safe integer.");
+  const hostsPerRegion = accessPerRegion * hostsPerAccess;
+  const nodeCount = regions * (2 + accessPerRegion + hostsPerRegion);
+  if (nodeCount > SPLIT_LIMITS.nodes) throw new RangeError(`Generated network has ${nodeCount.toLocaleString()} hosts and routers; the limit is ${SPLIT_LIMITS.nodes.toLocaleString()}.`);
+  if (regions * flowsPerRegion > SPLIT_LIMITS.flows) throw new RangeError(`Generated network has ${regions * flowsPerRegion} flows; a split run allows ${SPLIT_LIMITS.flows} flows.`);
+  const offered = regions * flowsPerRegion * flowRate * duration;
+  if (offered > SPLIT_LIMITS.offered) throw new RangeError(`Generated traffic is about ${Math.round(offered).toLocaleString()} packets; a split run allows ${SPLIT_LIMITS.offered.toLocaleString()}.`);
+
+  const random = seededRandom(seed);
+  const pick = (n: number) => Math.floor(random() * n);
+  const hostId = (r: number, h: number) => `r${r}-h${h}`;
+
+  const flows: Flow[] = [];
+  for (let r = 1; r <= regions; r += 1) {
+    for (let n = 1; n <= flowsPerRegion; n += 1) {
+      const src = 1 + pick(hostsPerRegion);
+      let dstRegion = r;
+      if (random() < crossShare) dstRegion = 1 + ((r - 1 + 1 + pick(regions - 1)) % regions);
+      let dst = 1 + pick(hostsPerRegion);
+      if (dstRegion === r && dst === src) dst = (dst % hostsPerRegion) + 1;
+      const i = flows.length;
+      const pattern: FlowPattern = i % 4 === 1 ? { type: "onoff", on_mean: 4, off_mean: 2 }
+        : i % 4 === 3 ? { type: "schedule", interpolate: "linear", points: [{ t: 0, rate: flowRate / 2 }, { t: duration / 2, rate: flowRate }, { t: duration, rate: flowRate / 2 }] }
+        : { type: "constant" };
+      flows.push({ id: `r${r}-f${n}`, src: hostId(r, src), dst: hostId(dstRegion, dst), rate: flowRate, pattern });
+    }
+  }
+  const regionLoad = new Array<number>(regions + 1).fill(0);
+  const hostLoad = new Map<string, number>();
+  let crossLoad = 0;
+  for (const f of flows) {
+    const a = Number(f.src.slice(1, f.src.indexOf("-"))), b = Number(f.dst.slice(1, f.dst.indexOf("-")));
+    regionLoad[a] += f.rate;
+    if (b !== a) { regionLoad[b] += f.rate; crossLoad += f.rate; }
+    hostLoad.set(f.src, (hostLoad.get(f.src) ?? 0) + f.rate);
+    hostLoad.set(f.dst, (hostLoad.get(f.dst) ?? 0) + f.rate);
+  }
+  const headroom = (load: number, floor: number) => {
+    const capacity = Math.max(floor, Math.ceil(2 * load));
+    if (capacity > VALUE_LIMITS.capacity) {
+      throw new RangeError(`Too much traffic: a router or link would need ${capacity.toLocaleString()} packets/s, above the ${VALUE_LIMITS.capacity.toLocaleString()} limit. Lower the flow rate or the flows per region.`);
+    }
+    return capacity;
+  };
+
+  const nodes: NetNode[] = [];
+  const links: NetLink[] = [];
+  const regionWidth = Math.max(240, accessPerRegion * 110);
+  const radius = Math.max(260, (regions * (regionWidth + 80)) / (2 * Math.PI));
+  for (let r = 1; r <= regions; r += 1) {
+    const angle = (2 * Math.PI * (r - 1)) / regions - Math.PI / 2;
+    const cx = Math.round(radius + regionWidth / 2 + radius * Math.cos(angle));
+    const cy = Math.round(radius + 80 + radius * Math.sin(angle));
+    const core = headroom(regionLoad[r], 500);
+    const access = headroom(regionLoad[r] / accessPerRegion, 300);
+    nodes.push(
+      { id: `r${r}-c1`, kind: "router", x: cx - 45, y: cy - 110, service_rate: core, buffer: 80 },
+      { id: `r${r}-c2`, kind: "router", x: cx + 45, y: cy - 110, service_rate: core, buffer: 80 },
+    );
+    links.push({ id: `r${r}-core`, a: `r${r}-c1`, b: `r${r}-c2`, bandwidth: headroom(regionLoad[r], 1000), delay: 0.0005, buffer: 80 });
+    for (let a = 1; a <= accessPerRegion; a += 1) {
+      const ax = Math.round(cx - regionWidth / 2 + (regionWidth * (a - 0.5)) / accessPerRegion);
+      const id = `r${r}-a${a}`;
+      nodes.push({ id, kind: "router", x: ax, y: cy - 20, service_rate: access, buffer: 60 });
+      links.push(
+        { id: `${id}-up1`, a: id, b: `r${r}-c1`, bandwidth: headroom(regionLoad[r] / accessPerRegion, 1000), delay: 0.0005, buffer: 60 },
+        { id: `${id}-up2`, a: id, b: `r${r}-c2`, bandwidth: headroom(regionLoad[r] / accessPerRegion, 1000), delay: 0.0005, buffer: 60 },
+      );
+      for (let h = 1; h <= hostsPerAccess; h += 1) {
+        const index = (a - 1) * hostsPerAccess + h;
+        const host = hostId(r, index);
+        const spread = Math.min(26, (regionWidth / accessPerRegion - 10) / hostsPerAccess);
+        nodes.push({ id: host, kind: "host", x: Math.round(ax + (h - (hostsPerAccess + 1) / 2) * spread), y: cy + 60 + (h % 2) * 30 });
+        links.push({ id: `${host}-l`, a: host, b: id, bandwidth: headroom(hostLoad.get(host) ?? 0, 500), delay: 0.0005, buffer: 50 });
+      }
+    }
+  }
+  const longHaul = new Set<string>();
+  const wanBandwidth = headroom(crossLoad / regions, 200);
+  const addWan = (a: number, b: number, core: 1 | 2) => {
+    const key = `${Math.min(a, b)}-${Math.max(a, b)}-${core}`;
+    if (a === b || longHaul.has(key)) return;
+    longHaul.add(key);
+    links.push({ id: `wan-r${Math.min(a, b)}-r${Math.max(a, b)}-${core}`, a: `r${a}-c${core}`, b: `r${b}-c${core}`, bandwidth: wanBandwidth, delay: wanDelay, buffer: 100 });
+  };
+  for (let r = 1; r <= regions; r += 1) {
+    const next = (r % regions) + 1;
+    addWan(r, next, 1);
+    addWan(r, next, 2);
+  }
+  if (regions >= 4) for (let r = 1; r <= regions / 2; r += 1) addWan(r, r + Math.floor(regions / 2), r % 2 === 0 ? 2 : 1);
+  if (links.length > SPLIT_LIMITS.links) throw new RangeError(`Generated network has ${links.length} links; the limit is ${SPLIT_LIMITS.links}.`);
+  return { duration, nodes, links, flows, events: [] };
 }
 
 /** Builds a repeatable grid/torus scenario and host-to-host traffic matrix. */
@@ -196,14 +345,7 @@ export function generateGridScenario(options: GridOptions): Scenario {
   }
   if (links.length > LIMITS.links) throw new RangeError(`Generated topology exceeds ${LIMITS.links} links.`);
 
-  let randomState = ((seed % 0x1_0000_0000) ^ Math.floor(seed / 0x1_0000_0000)) >>> 0;
-  if (randomState === 0) randomState = 0x6d2b79f5;
-  const random = () => {
-    randomState ^= randomState << 13;
-    randomState ^= randomState >>> 17;
-    randomState ^= randomState << 5;
-    return (randomState >>> 0) / 0x1_0000_0000;
-  };
+  const random = seededRandom(seed);
   const pairs = new Set<string>();
   const flows: Flow[] = [];
   let attempts = 0;
@@ -237,22 +379,29 @@ export function allIds(sc: Scenario): string[] {
 }
 
 /** Client-side checks; the node re-validates with the simulator itself. */
-export function checkScenario(sc: Scenario): string[] {
+export function checkScenario(sc: Scenario, limits: "single" | "split" = "single"): string[] {
+  const LIMITS = limits === "split" ? SPLIT_LIMITS : SINGLE_LIMITS;
   const errors: string[] = [];
   const nodes = new Map(sc.nodes.map((n) => [n.id, n]));
   if (!(sc.duration > 0) || sc.duration > LIMITS.duration) errors.push(`Duration must be between 0 and ${LIMITS.duration} s.`);
-  if (sc.nodes.length > LIMITS.nodes) errors.push(`At most ${LIMITS.nodes} hosts and routers.`);
-  if (sc.links.length > LIMITS.links) errors.push(`At most ${LIMITS.links} links.`);
+  if (sc.nodes.length > LIMITS.nodes) errors.push(`At most ${LIMITS.nodes.toLocaleString()} hosts and routers.`);
+  if (sc.links.length > LIMITS.links) errors.push(`At most ${LIMITS.links.toLocaleString()} links.`);
   if (sc.flows.length === 0) errors.push("Add at least one flow (a host sending to another host).");
-  if (sc.flows.length > LIMITS.flows) errors.push(`At most ${LIMITS.flows} flows.`);
+  if (sc.flows.length > LIMITS.flows) errors.push(`At most ${LIMITS.flows.toLocaleString()} flows.`);
+  if (sc.events.length > LIMITS.events) errors.push(`At most ${LIMITS.events.toLocaleString()} failures.`);
   for (const r of sc.nodes.filter((n) => n.kind === "router")) {
     if (!((r.service_rate ?? 0) > 0)) errors.push(`Router ${r.id}: service rate must be greater than zero.`);
     if (!((r.buffer ?? 0) >= 1)) errors.push(`Router ${r.id}: buffer must be at least 1.`);
+    if ((r.service_rate ?? 0) > VALUE_LIMITS.capacity) errors.push(`Router ${r.id}: service rate must be at most ${VALUE_LIMITS.capacity.toLocaleString()}.`);
+    if ((r.buffer ?? 0) > VALUE_LIMITS.buffer) errors.push(`Router ${r.id}: buffer must be at most ${VALUE_LIMITS.buffer.toLocaleString()}.`);
   }
   for (const l of sc.links) {
     if (!(l.bandwidth > 0)) errors.push(`Link ${l.id}: bandwidth must be greater than zero.`);
     if (!(l.delay >= 0)) errors.push(`Link ${l.id}: delay cannot be negative.`);
     if (!(l.buffer >= 1)) errors.push(`Link ${l.id}: buffer must be at least 1.`);
+    if (l.bandwidth > VALUE_LIMITS.capacity) errors.push(`Link ${l.id}: bandwidth must be at most ${VALUE_LIMITS.capacity.toLocaleString()}.`);
+    if (l.delay > VALUE_LIMITS.delay) errors.push(`Link ${l.id}: delay must be at most ${VALUE_LIMITS.delay} s.`);
+    if (l.buffer > VALUE_LIMITS.buffer) errors.push(`Link ${l.id}: buffer must be at most ${VALUE_LIMITS.buffer.toLocaleString()}.`);
   }
   for (const f of sc.flows) {
     if (nodes.get(f.src)?.kind !== "host" || nodes.get(f.dst)?.kind !== "host") errors.push(`Flow ${f.id}: source and destination must be hosts.`);
@@ -260,6 +409,7 @@ export function checkScenario(sc: Scenario): string[] {
     if (f.pattern.type === "schedule") {
       if (f.pattern.points.length === 0 || peakRate(f) <= 0) errors.push(`Flow ${f.id}: the schedule needs at least one point with a rate above zero.`);
     } else if (!(f.rate > 0)) errors.push(`Flow ${f.id}: rate must be greater than zero.`);
+    if (peakRate(f) > VALUE_LIMITS.rate) errors.push(`Flow ${f.id}: rate must be at most ${VALUE_LIMITS.rate.toLocaleString()} packets/s.`);
     if (f.pattern.type === "onoff" && !(f.pattern.on_mean > 0 && f.pattern.off_mean > 0)) errors.push(`Flow ${f.id}: on and off times must be greater than zero.`);
   }
   for (const e of sc.events) {
@@ -270,6 +420,10 @@ export function checkScenario(sc: Scenario): string[] {
   const offered = offeredPackets(sc);
   if (offered > LIMITS.offered) errors.push(`Too much traffic for one run (about ${Math.round(offered).toLocaleString()} packets, limit ${LIMITS.offered.toLocaleString()}); lower the rates or the duration.`);
   return errors;
+}
+
+export function needsSplit(sc: Scenario): boolean {
+  return checkScenario(sc).length > 0 && checkScenario(sc, "split").length === 0;
 }
 
 /** The scenario as sent to the nodes. Positions are kept so a run can be redrawn. */
@@ -471,6 +625,7 @@ export const SAMPLES: Array<{ id: string; label: string; scenario: Scenario }> =
     },
   },
   { id: "wan", label: "Three-site WAN (fast when split across nodes)", scenario: threeSiteWan() },
+  { id: "backbone", label: "Large multi-region backbone (split runs)", scenario: generateRegionsScenario({ ...DEFAULT_REGION_OPTIONS, seed: 2026 }) },
 ];
 
 /** The network the lab opens with when nothing is saved. */

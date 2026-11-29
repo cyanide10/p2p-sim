@@ -80,6 +80,7 @@ func (w *ProcessWorker) Open(ctx context.Context, req OpenRequest) error {
 	}
 	if err := w.exchange(ctx, map[string]any{
 		"op": "open", "scenario": req.Scenario, "plan": req.Plan, "part": req.Part, "seed": req.Seed,
+		"metrics_only": req.MetricsOnly,
 	}, &reply); err != nil {
 		w.stopLocked()
 		return err
