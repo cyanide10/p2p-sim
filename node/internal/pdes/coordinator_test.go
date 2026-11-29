@@ -186,8 +186,6 @@ func TestBaselineSlices(t *testing.T) {
 	}
 }
 
-// recordingWorker records every step's Until; gate, when set, blocks the
-// baseline's third step so a test can read the status mid-baseline.
 type recordingWorker struct {
 	coordinatedWorker
 	untils  *[]float64
@@ -207,7 +205,7 @@ func (w *recordingWorker) Step(ctx context.Context, req StepRequest) (StepRespon
 	*w.untils = append(*w.untils, req.Until)
 	n := len(*w.untils)
 	w.mu.Unlock()
-	if w.gate != nil && n == 3 {
+	if w.opened.MetricsOnly && n == 3 {
 		close(w.reached)
 		<-w.gate
 	}
@@ -222,9 +220,7 @@ func TestBaselineStepsInSlicesAndReportsProgress(t *testing.T) {
 		mu.Lock()
 		defer mu.Unlock()
 		w := &recordingWorker{untils: new([]float64), mu: &sync.Mutex{}}
-		if len(workers) == 1 { // the second worker opened is the baseline's
-			w.gate, w.reached = gate, reached
-		}
+		w.gate, w.reached = gate, reached
 		workers = append(workers, w)
 		return w
 	}, newFakeSlots(4), time.Minute)
@@ -232,7 +228,6 @@ func TestBaselineStepsInSlicesAndReportsProgress(t *testing.T) {
 	manager := NewManager(context.Background(), fakePlanner{}, host, []peers.Peer{{ID: "self"}}, "self",
 		healthyChecker{}, NewPeerClient(time.Second), time.Second, time.Minute)
 	baseline := true
-	// 1,000,000 offered packets over 1 s: about 20 slices of 50,000.
 	run, err := manager.Start(context.Background(), RunRequest{
 		Scenario: json.RawMessage(`{"duration":1,"flows":[{"id":"f","rate":1000000,"pattern":{"type":"constant"}}]}`),
 		Parts:    intPtr(1), BaseSeed: int64Ptr(9), Baseline: &baseline,

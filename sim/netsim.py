@@ -918,7 +918,6 @@ class PartitionWorker:
 
     def __init__(self, scenario: Any, plan: dict, part: int, seed: int, metrics_only: bool = False):
         self.sc = validate(scenario, partitioned=True)
-        # A metrics-only worker (the one-node baseline) never sends merge state.
         self.metrics_only = metrics_only
         if not isinstance(plan, dict) or plan.get("ok") is not True:
             raise ScenarioError("plan must be a successful partition plan")

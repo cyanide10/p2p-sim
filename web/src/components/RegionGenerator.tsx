@@ -8,7 +8,6 @@ interface Props {
   onGenerate: () => void;
 }
 
-/** Builds a large multi-region network for split runs, with a size and time estimate. */
 export function RegionGenerator({ options, onOptions, seed, onGenerate }: Props) {
   const update = (patch: Partial<Omit<RegionOptions, "seed">>) => onOptions({ ...options, ...patch });
   const preview = useMemo(() => {

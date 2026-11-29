@@ -64,8 +64,8 @@ export interface GridOptions {
 
 // Mirrors netsim.py's limits.
 export const LIMITS = { nodes: 60, links: 120, flows: 40, events: 60, duration: 3600, offered: 150_000, streamRate: 150, streamWallSeconds: 3600 };
-// Mirrors netsim.py validate(partitioned=True).
 const SINGLE_LIMITS = LIMITS;
+export const VALUE_LIMITS = { rate: 100_000, capacity: 1_000_000, buffer: 10_000, delay: 60 };
 export const SPLIT_LIMITS = { nodes: 2_000, links: 6_000, flows: 400, events: 200, duration: 3600, offered: 2_000_000 };
 export const FLOW_COLORS = 8; // categorical slots; later flows fold into gray
 
@@ -116,7 +116,6 @@ export function nextId(prefix: string, taken: Iterable<string>): string {
   for (let i = 1; ; i += 1) if (!used.has(`${prefix}${i}`)) return `${prefix}${i}`;
 }
 
-/** A repeatable xorshift32 generator in [0, 1) for a nonnegative safe-integer seed. */
 function seededRandom(seed: number): () => number {
   let state = ((seed % 0x1_0000_0000) ^ Math.floor(seed / 0x1_0000_0000)) >>> 0;
   if (state === 0) state = 0x6d2b79f5;
@@ -129,49 +128,33 @@ function seededRandom(seed: number): () => number {
 }
 
 export interface RegionOptions {
-  regions: number; // 2..12
-  accessPerRegion: number; // 1..8 access routers per region
-  hostsPerAccess: number; // 1..8
-  flowsPerRegion: number; // flows that start in each region
-  flowRate: number; // packets/s per flow, at peak
-  crossShare: number; // 0..0.5, share of flows that leave their region
-  wanDelay: number; // seconds on every long-haul link
-  duration: number; // seconds
+  regions: number;
+  accessPerRegion: number;
+  hostsPerAccess: number;
+  flowsPerRegion: number;
+  flowRate: number;
+  crossShare: number;
+  wanDelay: number;
+  duration: number;
   seed: number;
 }
 
-/**
- * Defaults for the region generator and the backbone sample: about 1.9 million
- * offered packets. Measured 2026-11-29 on the 3-node Docker pool (seed 2026):
- * one node 97 s, split three ways 48 s (2.0x), results identical.
- */
 export const DEFAULT_REGION_OPTIONS: Omit<RegionOptions, "seed"> = {
   regions: 6, accessPerRegion: 4, hostsPerAccess: 6, flowsPerRegion: 40, flowRate: 27,
   crossShare: 0.1, wanDelay: 0.15, duration: 300,
 };
 
-/** Which node labels a drawing of this size can show without turning into clutter. */
 export function labelMode(nodeCount: number): "all" | "routers" | "none" {
   if (nodeCount <= LIMITS.nodes) return "all";
   return nodeCount <= 300 ? "routers" : "none";
 }
 
-/** Packets one node simulates per second (measured 2026-11-29 in a node container). */
 export const ONE_NODE_PACKETS_PER_SECOND = 18_000;
 
-/** Rough wall-clock seconds one node needs for a scenario, from its offered packets. */
 export function estimateOneNodeSeconds(sc: Scenario): number {
   return offeredPackets(sc) / ONE_NODE_PACKETS_PER_SECOND;
 }
 
-/**
- * Builds a network of campus-like regions joined by slow long-haul links, for
- * split runs: each region has two core routers, dual-homed access routers and
- * hosts; the regions form a ring (both cores) plus chords across it. Only the
- * long-haul links are slow, so a split along regions gets long sync windows.
- * Router and link capacities are sized from the traffic so the run measures
- * simulation work rather than drops.
- */
 export function generateRegionsScenario(options: RegionOptions): Scenario {
   const { regions, accessPerRegion, hostsPerAccess, flowsPerRegion, flowRate, crossShare, wanDelay, duration, seed } = options;
   const integerIn = (value: number, low: number, high: number) => Number.isInteger(value) && value >= low && value <= high;
@@ -180,7 +163,7 @@ export function generateRegionsScenario(options: RegionOptions): Scenario {
   if (!integerIn(hostsPerAccess, 1, 8)) throw new RangeError("Hosts per access router must be a whole number from 1 to 8.");
   if (accessPerRegion * hostsPerAccess < 2) throw new RangeError("Each region needs at least two hosts.");
   if (!Number.isInteger(flowsPerRegion) || flowsPerRegion < 1) throw new RangeError("Flows per region must be a positive whole number.");
-  if (!(flowRate > 0)) throw new RangeError("Flow rate must be greater than zero.");
+  if (!(flowRate > 0 && flowRate <= VALUE_LIMITS.rate)) throw new RangeError(`Flow rate must be above 0 and at most ${VALUE_LIMITS.rate.toLocaleString()} packets/s.`);
   if (!(crossShare >= 0 && crossShare <= 0.5)) throw new RangeError("The share of flows between regions must be from 0 to 0.5.");
   if (!(wanDelay > 0.005 && wanDelay <= 1)) throw new RangeError("Long-haul delay must be above 5 ms and at most 1 s.");
   if (!(duration > 0 && duration <= SPLIT_LIMITS.duration)) throw new RangeError(`Duration must be between 0 and ${SPLIT_LIMITS.duration} s.`);
@@ -196,7 +179,6 @@ export function generateRegionsScenario(options: RegionOptions): Scenario {
   const pick = (n: number) => Math.floor(random() * n);
   const hostId = (r: number, h: number) => `r${r}-h${h}`;
 
-  // Flows first: capacities below are sized from the load they put on each element.
   const flows: Flow[] = [];
   for (let r = 1; r <= regions; r += 1) {
     for (let n = 1; n <= flowsPerRegion; n += 1) {
@@ -212,7 +194,6 @@ export function generateRegionsScenario(options: RegionOptions): Scenario {
       flows.push({ id: `r${r}-f${n}`, src: hostId(r, src), dst: hostId(dstRegion, dst), rate: flowRate, pattern });
     }
   }
-  // Peak packets/s through each region's core and each host's link (in + out).
   const regionLoad = new Array<number>(regions + 1).fill(0);
   const hostLoad = new Map<string, number>();
   let crossLoad = 0;
@@ -223,7 +204,13 @@ export function generateRegionsScenario(options: RegionOptions): Scenario {
     hostLoad.set(f.src, (hostLoad.get(f.src) ?? 0) + f.rate);
     hostLoad.set(f.dst, (hostLoad.get(f.dst) ?? 0) + f.rate);
   }
-  const headroom = (load: number, floor: number) => Math.max(floor, Math.ceil(2 * load));
+  const headroom = (load: number, floor: number) => {
+    const capacity = Math.max(floor, Math.ceil(2 * load));
+    if (capacity > VALUE_LIMITS.capacity) {
+      throw new RangeError(`Too much traffic: a router or link would need ${capacity.toLocaleString()} packets/s, above the ${VALUE_LIMITS.capacity.toLocaleString()} limit. Lower the flow rate or the flows per region.`);
+    }
+    return capacity;
+  };
 
   const nodes: NetNode[] = [];
   const links: NetLink[] = [];
@@ -257,7 +244,6 @@ export function generateRegionsScenario(options: RegionOptions): Scenario {
       }
     }
   }
-  // Long haul: a ring over both cores, plus chords across the ring.
   const longHaul = new Set<string>();
   const wanBandwidth = headroom(crossLoad / regions, 200);
   const addWan = (a: number, b: number, core: 1 | 2) => {
@@ -406,11 +392,16 @@ export function checkScenario(sc: Scenario, limits: "single" | "split" = "single
   for (const r of sc.nodes.filter((n) => n.kind === "router")) {
     if (!((r.service_rate ?? 0) > 0)) errors.push(`Router ${r.id}: service rate must be greater than zero.`);
     if (!((r.buffer ?? 0) >= 1)) errors.push(`Router ${r.id}: buffer must be at least 1.`);
+    if ((r.service_rate ?? 0) > VALUE_LIMITS.capacity) errors.push(`Router ${r.id}: service rate must be at most ${VALUE_LIMITS.capacity.toLocaleString()}.`);
+    if ((r.buffer ?? 0) > VALUE_LIMITS.buffer) errors.push(`Router ${r.id}: buffer must be at most ${VALUE_LIMITS.buffer.toLocaleString()}.`);
   }
   for (const l of sc.links) {
     if (!(l.bandwidth > 0)) errors.push(`Link ${l.id}: bandwidth must be greater than zero.`);
     if (!(l.delay >= 0)) errors.push(`Link ${l.id}: delay cannot be negative.`);
     if (!(l.buffer >= 1)) errors.push(`Link ${l.id}: buffer must be at least 1.`);
+    if (l.bandwidth > VALUE_LIMITS.capacity) errors.push(`Link ${l.id}: bandwidth must be at most ${VALUE_LIMITS.capacity.toLocaleString()}.`);
+    if (l.delay > VALUE_LIMITS.delay) errors.push(`Link ${l.id}: delay must be at most ${VALUE_LIMITS.delay} s.`);
+    if (l.buffer > VALUE_LIMITS.buffer) errors.push(`Link ${l.id}: buffer must be at most ${VALUE_LIMITS.buffer.toLocaleString()}.`);
   }
   for (const f of sc.flows) {
     if (nodes.get(f.src)?.kind !== "host" || nodes.get(f.dst)?.kind !== "host") errors.push(`Flow ${f.id}: source and destination must be hosts.`);
@@ -418,6 +409,7 @@ export function checkScenario(sc: Scenario, limits: "single" | "split" = "single
     if (f.pattern.type === "schedule") {
       if (f.pattern.points.length === 0 || peakRate(f) <= 0) errors.push(`Flow ${f.id}: the schedule needs at least one point with a rate above zero.`);
     } else if (!(f.rate > 0)) errors.push(`Flow ${f.id}: rate must be greater than zero.`);
+    if (peakRate(f) > VALUE_LIMITS.rate) errors.push(`Flow ${f.id}: rate must be at most ${VALUE_LIMITS.rate.toLocaleString()} packets/s.`);
     if (f.pattern.type === "onoff" && !(f.pattern.on_mean > 0 && f.pattern.off_mean > 0)) errors.push(`Flow ${f.id}: on and off times must be greater than zero.`);
   }
   for (const e of sc.events) {
@@ -430,7 +422,6 @@ export function checkScenario(sc: Scenario, limits: "single" | "split" = "single
   return errors;
 }
 
-/** True when a network is too big for one process but fine as a split run. */
 export function needsSplit(sc: Scenario): boolean {
   return checkScenario(sc).length > 0 && checkScenario(sc, "split").length === 0;
 }
@@ -634,7 +625,6 @@ export const SAMPLES: Array<{ id: string; label: string; scenario: Scenario }> =
     },
   },
   { id: "wan", label: "Three-site WAN (fast when split across nodes)", scenario: threeSiteWan() },
-  // Heavy on purpose: minutes on one node, so splitting it across the pool pays.
   { id: "backbone", label: "Large multi-region backbone (split runs)", scenario: generateRegionsScenario({ ...DEFAULT_REGION_OPTIONS, seed: 2026 }) },
 ];
 

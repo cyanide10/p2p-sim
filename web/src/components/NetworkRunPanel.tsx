@@ -9,7 +9,6 @@ interface Props {
   /** Which mode is active: watch one copy, replicate across nodes, or split across nodes. */
   mode: "watch" | "replicate" | "split";
   onMode: (mode: "watch" | "replicate" | "split") => void;
-  /** The network fits only a split run: the other modes are disabled. */
   splitOnly: boolean;
   copies: number;
   onCopies: (value: number) => void;

@@ -36,7 +36,6 @@ describe("checkScenario", () => {
   });
 });
 
-/** A chain of `routers` routers, each with one host, and one light flow. */
 function bigScenario(routers: number, rate = 1): Scenario {
   const sc: Scenario = { duration: 100, nodes: [], links: [], flows: [], events: [] };
   for (let i = 0; i < routers; i += 1) {
@@ -69,11 +68,32 @@ describe("split-run limits", () => {
   });
 
   it("raise the traffic limit to 2,000,000 packets when split", () => {
-    const ok = bigScenario(10, 19_000); // 1,900,000 packets over 100 s
+    const ok = bigScenario(10, 19_000);
     expect(checkScenario(ok).join(" ")).toContain("limit 150,000");
     expect(checkScenario(ok, "split")).toEqual([]);
     const over = bigScenario(10, 21_000);
     expect(checkScenario(over, "split").join(" ")).toContain("limit 2,000,000");
+  });
+});
+
+describe("simulator value limits", () => {
+  it("flag rates, capacities, delays and buffers the simulator rejects", () => {
+    const sc = bigScenario(3);
+    sc.nodes[0].service_rate = 2e6;
+    sc.nodes[0].buffer = 20_000;
+    sc.links[0].bandwidth = 2e6;
+    sc.links[0].delay = 61;
+    sc.links[0].buffer = 20_000;
+    sc.flows[0].rate = 2e5;
+    sc.flows.push({ id: "s", src: "h0", dst: "h2", rate: 1, pattern: { type: "schedule", interpolate: "step", points: [{ t: 0, rate: 2e5 }] } });
+    const errors = checkScenario(sc, "split").join(" ");
+    expect(errors).toContain("Router r0: service rate must be at most 1,000,000.");
+    expect(errors).toContain("Router r0: buffer must be at most 10,000.");
+    expect(errors).toContain("Link h0-l: bandwidth must be at most 1,000,000.");
+    expect(errors).toContain("Link h0-l: delay must be at most 60 s.");
+    expect(errors).toContain("Link h0-l: buffer must be at most 10,000.");
+    expect(errors).toContain("Flow f: rate must be at most 100,000 packets/s.");
+    expect(errors).toContain("Flow s: rate must be at most 100,000 packets/s.");
   });
 });
 
@@ -129,6 +149,12 @@ describe("multi-region generation", () => {
     expect(() => generateRegionsScenario({ ...base, regions: 13 })).toThrow(RangeError);
     expect(() => generateRegionsScenario({ ...base, regions: 8, flowRate: 100 })).toThrow(/2,000,000/);
     expect(() => generateRegionsScenario({ ...base, regions: 12, flowsPerRegion: 40 })).toThrow(/400 flows/);
+  });
+
+  it("never builds a network the simulator would reject", () => {
+    expect(() => generateRegionsScenario({ ...base, regions: 2, flowRate: 200_000, duration: 5 })).toThrow(/100,000/);
+    expect(() => generateRegionsScenario({ ...base, regions: 2, accessPerRegion: 8, hostsPerAccess: 8, flowsPerRegion: 200, flowRate: 5000, duration: 1 }))
+      .toThrow(/1,000,000/);
   });
 
   it("estimates one node's time from the measured packet rate", () => {

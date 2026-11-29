@@ -124,8 +124,6 @@ def test_single_partition_worker_matches_replication_metrics():
 
 
 def test_single_partition_worker_sliced_steps_match_one_step():
-    # The node runs the one-node baseline in slices; slicing, including at a
-    # failure event's exact time, must not change a single metric.
     plan = partition_plan(validate(DIAMOND, partitioned=True), 1)
     whole = PartitionWorker(DIAMOND, plan, 0, 42)
     whole.step(DIAMOND["duration"], [])
@@ -317,8 +315,6 @@ def test_cli_modes():
 
 
 def test_partition_cli_metrics_only_finish_omits_state():
-    # The one-node baseline only needs metrics; a big network's merge state
-    # runs to over 100 MB, so a metrics-only worker must not send it.
     plan = partition_plan(validate(DIAMOND, partitioned=True), 1)
     requests = [
         {"op": "open", "scenario": DIAMOND, "plan": plan, "part": 0, "seed": 4, "metrics_only": True},

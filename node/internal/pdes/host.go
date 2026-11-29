@@ -20,10 +20,8 @@ type hostSession struct {
 	worker     Worker
 	release    func()
 	lastActive time.Time
-	// busy is set while a step or finish runs (guarded by Host.mu); a busy
-	// session is working, however long it takes, and is never reaped.
-	busy bool
-	mu   sync.Mutex
+	busy       bool
+	mu         sync.Mutex
 }
 
 // Host owns long-lived partition subprocesses and accounts for their slots.
@@ -159,8 +157,6 @@ func (h *Host) get(run string) (*hostSession, error) {
 	return session, nil
 }
 
-// setBusy marks a session as working or done working; both refresh lastActive,
-// so the idle clock starts when the work ends.
 func (h *Host) setBusy(session *hostSession, busy bool) {
 	h.mu.Lock()
 	session.busy = busy
@@ -168,9 +164,7 @@ func (h *Host) setBusy(session *hostSession, busy bool) {
 	h.mu.Unlock()
 }
 
-// idle reports whether a session has been inactive for the idle timeout.
-// Callers hold h.mu.
-func (h *Host) idle(session *hostSession, now time.Time) bool {
+func (h *Host) idleLocked(session *hostSession, now time.Time) bool {
 	return !session.busy && now.Sub(session.lastActive) >= h.idleTimeout
 }
 
@@ -215,7 +209,7 @@ func (h *Host) reap(ctx context.Context) {
 				session *hostSession
 			}, 0)
 			for run, session := range h.sessions {
-				if h.idle(session, now) {
+				if h.idleLocked(session, now) {
 					idle = append(idle, struct {
 						run     string
 						session *hostSession
@@ -225,9 +219,8 @@ func (h *Host) reap(ctx context.Context) {
 			h.mu.Unlock()
 			for _, entry := range idle {
 				entry.session.mu.Lock()
-				// A step may have run while we waited for the lock; re-check.
 				h.mu.Lock()
-				stillIdle := h.sessions[entry.run] == entry.session && h.idle(entry.session, time.Now())
+				stillIdle := h.sessions[entry.run] == entry.session && h.idleLocked(entry.session, time.Now())
 				h.mu.Unlock()
 				if !stillIdle {
 					entry.session.mu.Unlock()

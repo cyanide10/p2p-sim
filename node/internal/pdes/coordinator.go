@@ -531,13 +531,8 @@ func scenarioDuration(raw json.RawMessage) float64 {
 	return scenario.Duration
 }
 
-// baselinePacketsPerSlice keeps each baseline step to a few seconds of work
-// (one node simulates roughly 18,000 packets per second).
 const baselinePacketsPerSlice = 50_000
 
-// baselineSlices returns the ascending step targets for the one-node baseline:
-// about one per 50,000 offered packets, between 1 and 1,000, ending exactly at
-// duration.
 func baselineSlices(duration, offeredPackets float64) []float64 {
 	count := int(math.Ceil(offeredPackets / baselinePacketsPerSlice))
 	count = max(1, min(count, 1000))
@@ -549,9 +544,6 @@ func baselineSlices(duration, offeredPackets float64) []float64 {
 	return slices
 }
 
-// scenarioOffered estimates a network scenario's offered packets as the sum of
-// each flow's peak rate times the duration (as netsim.py does). Scenarios
-// without flows, such as attack campaigns, give 0.
 func scenarioOffered(raw json.RawMessage) float64 {
 	var scenario struct {
 		Duration float64 `json:"duration"`
@@ -685,8 +677,6 @@ func (m *Manager) runBaseline(ctx context.Context, run *Run, distributed json.Ra
 		return
 	}
 	start := time.Now()
-	// Step in slices of simulated time so the status can show progress; the
-	// worker's results do not depend on where the slices fall.
 	for _, until := range baselineSlices(scenarioDuration(run.Scenario), scenarioOffered(run.Scenario)) {
 		if _, err := m.step(ctx, peer, id, StepRequest{Until: until, Inbound: []ArrivalRecord{}}); err != nil {
 			_ = m.delete(peer, id)

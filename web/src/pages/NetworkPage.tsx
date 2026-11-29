@@ -153,7 +153,6 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
 
   useEffect(() => { setPartitionPlan(null); }, [sc, parts, coordinator]);
 
-  // A network too big for one process can still run split across the pool.
   const splitOnly = needsSplit(sc);
   const errors = checkScenario(sc, splitOnly ? "split" : "single");
   useEffect(() => { if (splitOnly) setRunMode("split"); }, [splitOnly]);
