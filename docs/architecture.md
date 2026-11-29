@@ -373,6 +373,12 @@ Full detail: `docs/gateway-api.md`.
     `kind:"attack"`; remote failures fall back to the local model.
   - `TrafficPage`: live single M/M/1 queue.
   - `LaunchPage`: M/M/1 batch form, coordinator picker, retry on 409.
+  - Big networks (added 2026-11-29): `checkScenario(sc, "split")` and
+    `needsSplit` let a network that is too big for one node run only as a
+    split run. `generateRegionsScenario` builds campus regions joined by slow
+    long-haul links. The "Large multi-region backbone" sample uses it: 180
+    hosts and routers, about 1.9 million offered packets. `labelMode` hides
+    host labels above 60 nodes and all labels above 300.
   - `LivePage`: polls a run. It branches on `params.kind`: M/M/1 progress, the
     network player (`components/NetworkPlayer.tsx`), PDES windows and a
     compute-vs-wait bar (`lib/pdes.ts` `partitionBreakdown`), or the same
@@ -462,9 +468,10 @@ Fixed on 2026-11-08: the hop limit restarting at partition boundaries
 (records now carry `hops`; test `test_hop_limit_carries_across_partitions`)
 and the status reading `complete` before the baseline ran.
 
-1. **The GUI generator is capped at 60 nodes** (shared `LIMITS.nodes`), but
-   partitioned runs allow 2,000. A PDES-specific limit is needed to generate
-   networks large enough to show a speedup.
+1. Resolved on 2026-11-29. The GUI applied the 60-node limit to every run.
+   Split runs now use `SPLIT_LIMITS` in `web/src/lib/network.ts`, which
+   copies `validate(partitioned=True)` in `sim/netsim.py`: 2,000 hosts and
+   routers, 6,000 links, 400 flows, 200 failures and 2,000,000 packets.
 2. **Speedup timing is asymmetric:** the partitioned wall time includes
    starting the workers; the baseline wall time excludes its own start. This
    slightly understates the speedup.
