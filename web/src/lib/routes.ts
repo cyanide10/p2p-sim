@@ -6,7 +6,7 @@
  */
 
 export type RunTab = "live" | "results";
-export type NavSection = "home" | "new" | "runs" | "cluster";
+export type NavSection = "home" | "new" | "runs" | "cluster" | "help";
 
 export const runHref = (runId: string, tab?: RunTab) =>
   `#/runs/${encodeURIComponent(runId)}${tab ? `?tab=${tab}` : ""}`;
@@ -49,9 +49,12 @@ export function navSection(route: string): NavSection | null {
     case "sandbox":
       return "new";
     case "runs":
+    case "compare":
       return "runs";
     case "cluster":
       return "cluster";
+    case "help":
+      return "help";
     default:
       return null;
   }

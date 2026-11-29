@@ -84,12 +84,12 @@ function AttackChart({ run, clock, onSeek, variant }: Props & { variant: "load" 
             <>
               <defs>
                 <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={impact ? "#ff5a4e" : run.scenario.accent} stopOpacity={impact ? "0.32" : "0.38"} />
-                  <stop offset="100%" stopColor={impact ? "#ff5a4e" : run.scenario.accent} stopOpacity={impact ? "0.01" : "0.02"} />
+                  <stop offset="0%" stopColor={impact ? "#D64545" : run.scenario.accent} stopOpacity={impact ? "0.32" : "0.38"} />
+                  <stop offset="100%" stopColor={impact ? "#D64545" : run.scenario.accent} stopOpacity={impact ? "0.01" : "0.02"} />
                 </linearGradient>
               </defs>
               <path d={area} fill={`url(#${gradientId})`} />
-              <polyline className="attack-chart-line" points={points(primary)} stroke={impact ? "#ff5a4e" : run.scenario.accent} />
+              <polyline className="attack-chart-line" points={points(primary)} stroke={impact ? "#D64545" : run.scenario.accent} />
               <polyline className={`attack-chart-line ${impact ? "attack-chart-availability" : "attack-chart-legit"}`} points={points(secondary)} />
               {!impact && <>
                 <line className="attack-chart-capacity" x1={geometry.plotLeft} x2={geometry.plotRight} y1={geometry.y(run.config.capacity)} y2={geometry.y(run.config.capacity)} />
@@ -100,8 +100,8 @@ function AttackChart({ run, clock, onSeek, variant }: Props & { variant: "load" 
                   x1={geometry.x(event.t)} x2={geometry.x(event.t)} y1={geometry.plotTop} y2={geometry.plotBottom} />
               ))}
               <line className="attack-chart-now" x1={geometry.x(clock)} x2={geometry.x(clock)} y1={geometry.plotTop} y2={geometry.plotBottom} />
-              <circle className="attack-chart-dot" cx={geometry.x(clock)} cy={geometry.y(impact ? current.impactPct : current.attackLoad)} r="3.4" fill={impact ? "#ff5a4e" : run.scenario.accent} />
-              {impact && <circle className="attack-chart-dot" cx={geometry.x(clock)} cy={geometry.y(current.availability)} r="2.8" fill="#54d6a4" />}
+              <circle className="attack-chart-dot" cx={geometry.x(clock)} cy={geometry.y(impact ? current.impactPct : current.attackLoad)} r="3.4" fill={impact ? "#D64545" : run.scenario.accent} />
+              {impact && <circle className="attack-chart-dot" cx={geometry.x(clock)} cy={geometry.y(current.availability)} r="2.8" fill="#2F9E66" />}
               {hovered && <>
                 <line className="chart-hover-line" x1={xAt} x2={xAt} y1={geometry.plotTop} y2={geometry.plotBottom} />
                 <circle className="chart-hover-dot" cx={xAt} cy={yAt} r="4" />

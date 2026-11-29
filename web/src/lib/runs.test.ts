@@ -13,14 +13,14 @@ describe("runs", () => {
   });
 
   it("summarises what was run", () => {
-    expect(runSummary(record({}))).toBe("60 runs · arrivals 0.8, service 1");
-    expect(runSummary(record({ kind: "pdes", parts: 3 }))).toBe("1 network split 3 ways");
+    expect(runSummary(record({}))).toBe("60 replications, λ 0.8, μ 1");
+    expect(runSummary(record({ kind: "pdes", parts: 3 }))).toBe("One network split 3 ways");
   });
 
   it("gives a one-line result", () => {
     expect(runHeadline({ verdict: "PASS" } as RunReport)).toBe("Matches theory");
     expect(runHeadline({ verdict: "FAIL" } as RunReport)).toBe("Does not match theory");
-    expect(runHeadline({ kind: "pdes", state: "complete", results_identical: true, speedup: 1.84 } as RunReport)).toBe("Identical to one node · 1.84× speed");
+    expect(runHeadline({ kind: "pdes", state: "complete", results_identical: true, speedup: 1.84 } as RunReport)).toBe("Identical to one node, 1.84× as fast");
     expect(runHeadline({ kind: "attack", state: "failed" } as RunReport)).toBe("Failed");
     expect(runHeadline(null)).toBeNull();
   });

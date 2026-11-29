@@ -1,9 +1,11 @@
-import { Dices, Play, Square, TriangleAlert } from "lucide-react";
+import { Dices } from "lucide-react";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient } from "../api/client";
-import { PanelTitle, Notice, PageHeading, StatStrip } from "../components/PagePrimitives";
+import { Notice, PageHeading, SectionTitle } from "../components/PagePrimitives";
+import { Lamp, NodePicker } from "../components/Signals";
 import { LineChart } from "../components/charts/LineChart";
 import { ProgressBar, StateBadge, type BadgeTone } from "../components/RunBits";
+import { ChartLegend } from "./NetworkReport";
 import { lastAtOrBefore, nearestIndex, niceScale, seriesSummary, timeTicks } from "../lib/chart";
 import type { MockScenario } from "../api/types";
 import {
@@ -14,7 +16,7 @@ import {
 type Status = "idle" | "connecting" | "streaming" | "finished" | "stopped" | "error";
 
 const statusLabels: Record<Status, string> = {
-  idle: "Idle", connecting: "Connecting", streaming: "Streaming", finished: "Finished", stopped: "Stopped", error: "Error",
+  idle: "Ready", connecting: "Connecting", streaming: "Streaming", finished: "Finished", stopped: "Stopped", error: "Stopped by an error",
 };
 
 const statusTone: Record<Status, BadgeTone> = {
@@ -23,9 +25,9 @@ const statusTone: Record<Status, BadgeTone> = {
 };
 
 const presets = [
-  { label: "Light · ρ 0.5", lambda: 0.5, mu: 1 },
-  { label: "Busy · ρ 0.9", lambda: 0.9, mu: 1 },
-  { label: "Overloaded · ρ 1.2", lambda: 1.2, mu: 1 },
+  { label: "Light", rho: "ρ 0.5", lambda: 0.5, mu: 1 },
+  { label: "Busy", rho: "ρ 0.9", lambda: 0.9, mu: 1 },
+  { label: "Overloaded", rho: "ρ 1.2", lambda: 1.2, mu: 1 },
 ];
 
 interface Draft { lambda: string; mu: string; speed: string; duration: string; seed: string }
@@ -93,7 +95,7 @@ const RouterStage = memo(function RouterStage({ state, frame, layout }: { state:
       <circle className={`stage-node stage-server ${state.serving === null ? "" : "is-busy"}`} cx={L.server} cy={Y} r={38} />
       <circle className="stage-node" cx={L.sink} cy={Y} r={22} />
       <text className="stage-label" style={label} x={L.source} y={34} textAnchor="middle">Arrivals</text>
-      <text className="stage-label" style={label} x={bufferMid} y={34} textAnchor="middle">Buffer · FIFO</text>
+      <text className="stage-label" style={label} x={bufferMid} y={34} textAnchor="middle">Waiting line</text>
       <text className="stage-sub" style={sub} x={bufferMid} y={54} textAnchor="middle">{state.queue.length} waiting</text>
       <text className="stage-label" style={label} x={L.server} y={34} textAnchor="middle">Server</text>
       <text className="stage-label" style={label} x={L.sink} y={34} textAnchor="middle">Out</text>
@@ -214,11 +216,18 @@ const DelayChart = memo(function DelayChart({ delays, mean, duration, theoryW }:
 // Page
 // ---------------------------------------------------------------------------
 
-export function TrafficPage({ scenario, mockEnabled }: { scenario: MockScenario; mockEnabled: boolean }) {
+export function TrafficPage({ scenario, mockEnabled, query }: { scenario: MockScenario; mockEnabled: boolean; query?: URLSearchParams }) {
   const api = useMemo(() => createApiClient(scenario), [scenario]);
   const [nodes, setNodes] = useState<Array<{ id: string; healthy: boolean }>>([]);
   const [node, setNode] = useState("");
-  const [draft, setDraft] = useState<Draft>({ lambda: "0.9", mu: "1", speed: "8", duration: "300", seed: String(randomSeed()) });
+  // ?lambda=&mu=&seed= prefill the controls (from a Queue batch or a Home example).
+  const [draft, setDraft] = useState<Draft>(() => ({
+    lambda: query?.get("lambda") || "0.9",
+    mu: query?.get("mu") || "1",
+    speed: "8",
+    duration: "300",
+    seed: query?.get("seed") || String(randomSeed()),
+  }));
   const [status, setStatus] = useState<Status>("idle");
   const [state, setState] = useState<TrafficState>(initialTraffic);
   const [frame, setFrame] = useState(0);
@@ -310,82 +319,84 @@ export function TrafficPage({ scenario, mockEnabled }: { scenario: MockScenario;
     <section className="page-content traffic-content" aria-labelledby="traffic-heading">
       <PageHeading
         id="traffic-heading"
-        eyebrow="NEW RUN"
+        back={{ href: "#/new", label: "New run" }}
         title="Live queue"
-        lede="One router queue, simulated in real time on the node you pick. Every packet you see is an event from that node."
-        actions={<StateBadge label={statusLabels[status]} tone={statusTone[status]} busy={running} />}
+        lede="One router queue, simulated in real time on the node you pick. Every packet on the board is an event streamed from that node."
+        actions={<StateBadge label={statusLabels[status]} tone={statusTone[status]} busy={running} className="state-badge--large" />}
+        actionsLive="polite"
       />
 
       {loadError && <Notice kind="error">{loadError}</Notice>}
-      {state.error && <Notice kind="error"><TriangleAlert size={15} />{state.error}</Notice>}
+      {state.error && <Notice kind="error">{state.error}</Notice>}
 
       <form className="traffic-controls" onSubmit={(e) => { e.preventDefault(); if (running) stop(); else start(); }}>
-        <label className="number-field"><span className="field-label">Node</span>
-          <select className="traffic-select" value={node} onChange={(e) => setNode(e.target.value)} disabled={running}>
-            {nodes.map((n) => <option key={n.id} value={n.id} disabled={!n.healthy}>{n.id}{n.healthy ? "" : " · unreachable"}</option>)}
-          </select>
-        </label>
-        <label className="number-field"><span className="field-label">Arrival rate λ</span><input type="number" step="any" min={0} value={draft.lambda} disabled={running} onChange={(e) => set("lambda", e.target.value)} /></label>
-        <label className="number-field"><span className="field-label">Service rate μ</span><input type="number" step="any" min={0} value={draft.mu} disabled={running} onChange={(e) => set("mu", e.target.value)} /></label>
-        <label className="number-field"><span className="field-label">Speed (time units/s)</span><input type="number" step="any" min={0} value={draft.speed} disabled={running} onChange={(e) => set("speed", e.target.value)} /></label>
-        <label className="number-field"><span className="field-label">Duration</span><input type="number" step="any" min={0} value={draft.duration} disabled={running} onChange={(e) => set("duration", e.target.value)} /></label>
-        <label className="number-field"><span className="field-label">Seed</span>
-          <span className="seed-input"><input type="number" step={1} min={0} value={draft.seed} disabled={running} onChange={(e) => set("seed", e.target.value)} />
-            <button type="button" className="seed-button" aria-label="Random seed" title="Random seed" disabled={running} onClick={() => set("seed", String(randomSeed()))}><Dices size={16} /></button></span>
-        </label>
-        <button className={`primary-button traffic-start ${running ? "is-stop" : ""}`} type="submit" disabled={!running && (errors.length > 0 || !node)}>
-          {running ? <Square size={14} fill="currentColor" /> : <Play size={15} fill="currentColor" />}{running ? "Stop" : "Start traffic"}
-        </button>
-        <div className="traffic-presets" role="group" aria-label="Load presets">
-          {presets.map((p) => <button type="button" key={p.label} disabled={running} onClick={() => setDraft((d) => ({ ...d, lambda: String(p.lambda), mu: String(p.mu) }))}>{p.label}</button>)}
-          <span className="traffic-hint">
-            Work arriving vs service rate · ρ ≥ 1 grows the queue
-            {Number.isFinite(packetsPerSecond) && ` · ≈ ${packetsPerSecond.toFixed(1)} packets/s`}
-            {Number.isFinite(runSeconds) && ` · runs ${Math.round(runSeconds)} s`}
-          </span>
+        <div className="traffic-controls-row">
+          <NodePicker name="traffic-node" label="Simulated on" pool={nodes} value={node} onChange={setNode} disabled={running} />
+          <div className="segmented" role="group" aria-label="Load presets">
+            {presets.map((p) => (
+              <button type="button" key={p.label} disabled={running}
+                aria-pressed={Number(draft.lambda) === p.lambda && Number(draft.mu) === p.mu}
+                onClick={() => setDraft((d) => ({ ...d, lambda: String(p.lambda), mu: String(p.mu) }))}>{p.label}<small>{p.rho}</small></button>
+            ))}
+          </div>
         </div>
-        {errors.length > 0 && <div className="inline-warning traffic-errors"><TriangleAlert size={15} />{errors.join(" ")}</div>}
+        <div className="traffic-controls-row">
+          <label className="number-field number-field--short"><span className="field-label">Arrival rate λ</span><input type="number" step="any" min={0} value={draft.lambda} disabled={running} onChange={(e) => set("lambda", e.target.value)} /></label>
+          <label className="number-field number-field--short"><span className="field-label">Service rate μ</span><input type="number" step="any" min={0} value={draft.mu} disabled={running} onChange={(e) => set("mu", e.target.value)} /></label>
+          <label className="number-field number-field--short"><span className="field-label">Time units per second</span><input type="number" step="any" min={0} value={draft.speed} disabled={running} onChange={(e) => set("speed", e.target.value)} /></label>
+          <label className="number-field number-field--short"><span className="field-label">Duration</span><input type="number" step="any" min={0} value={draft.duration} disabled={running} onChange={(e) => set("duration", e.target.value)} /></label>
+          <label className="number-field number-field--short"><span className="field-label">Seed</span>
+            <span className="seed-input"><input type="number" step={1} min={0} value={draft.seed} disabled={running} onChange={(e) => set("seed", e.target.value)} />
+              <button type="button" className="icon-button" aria-label="Pick a random seed" title="Pick a random seed" disabled={running} onClick={() => set("seed", String(randomSeed()))}><Dices size={16} aria-hidden="true" /></button></span>
+          </label>
+          <button className={`button button--large ${running ? "button--stop" : "button--primary"}`} type="submit" disabled={!running && (errors.length > 0 || !node)}>
+            {running ? "Stop" : "Start the traffic"}
+          </button>
+        </div>
+        <p className="traffic-hint">
+          {Number.isFinite(packetsPerSecond) && `About ${packetsPerSecond.toFixed(1)} packets a second on screen`}
+          {Number.isFinite(runSeconds) && `, for about ${Math.round(runSeconds)} s. `}
+          When λ reaches μ the queue never settles and keeps growing.
+          {!running && <> <a className="text-link" href={`#/new/queue?from=live&lambda=${encodeURIComponent(draft.lambda)}&mu=${encodeURIComponent(draft.mu)}`}>Run this queue as a stored batch on every node</a></>}
+        </p>
+        {errors.length > 0 && <p className="inline-warning"><Lamp tone="caution" />{errors.join(" ")}</p>}
       </form>
 
-      <div className="panel stage-panel">
-        <PanelTitle title="Router" note={meta ? `node ${node} · seed ${meta.seed}` : mockEnabled ? "mock stream (computed in the browser)" : "waiting for a stream"} />
+      <figure className="board stage-board">
+        <div className="stage-board-head">
+          <span>{meta ? `On ${node}, seed ${meta.seed}` : mockEnabled ? "Mock stream, computed in this browser" : "Waiting for a stream"}</span>
+        </div>
         <RouterStage state={state} frame={frame} layout={narrow ? COMPACT : WIDE} />
-        <div className="sim-clock">
-          <ProgressBar done={state.clock} total={duration} label="Simulated time" />
-        </div>
-      </div>
+        <div className="stage-clock"><ProgressBar done={state.clock} total={duration} label="Simulated time" /></div>
+      </figure>
 
-      <StatStrip variant="tiles" items={[
-        { label: "Arrived", value: stats?.arrived ?? 0 },
-        { label: "Delivered", value: stats?.served ?? 0 },
-        { label: "In system now", value: state.queue.length + (state.serving === null ? 0 : 1) },
-        { label: "Mean delay", value: stats?.mean_delay?.toFixed(2) ?? "--", small: theory ? ` theory ${theory.W.toFixed(2)}` : "" },
-        { label: "Utilization", value: stats ? `${(stats.utilization * 100).toFixed(0)}%` : "--", small: theory ? ` theory ${(theory.rho * 100).toFixed(0)}%` : "" },
-        { label: "Throughput", value: stats?.throughput.toFixed(2) ?? "--", small: meta ? ` offered ${meta.lambda}` : "" },
-      ]} />
+      <dl className="figures">
+        <div><dt>Arrived</dt><dd>{stats?.arrived ?? 0}</dd></div>
+        <div><dt>Delivered</dt><dd>{stats?.served ?? 0}</dd></div>
+        <div><dt>In the system now</dt><dd>{state.queue.length + (state.serving === null ? 0 : 1)}</dd></div>
+        <div><dt>Mean delay</dt><dd>{stats?.mean_delay?.toFixed(2) ?? "--"}{theory && <span className="figure-spread">theory {theory.W.toFixed(2)}</span>}</dd></div>
+        <div><dt>Server busy</dt><dd>{stats ? `${(stats.utilization * 100).toFixed(0)}%` : "--"}{theory && <span className="figure-spread">theory {(theory.rho * 100).toFixed(0)}%</span>}</dd></div>
+        <div><dt>Throughput</dt><dd>{stats?.throughput.toFixed(2) ?? "--"}{meta && <span className="figure-spread">offered {meta.lambda}</span>}</dd></div>
+      </dl>
 
-      <div className="traffic-charts">
-        <div className="panel">
-          <PanelTitle title="Packets in system" note="packets (buffer + server) vs simulated time" />
+      <div className="chart-pair">
+        <section className="chart-panel" aria-label="Packets in the system">
+          <h3>Packets in the system</h3>
+          <p className="chart-note">Waiting plus in service, over simulated time.</p>
           <InSystemChart points={state.inSystem} duration={duration} theoryL={theory?.L ?? null} />
-        </div>
-        <div className="panel">
-          <PanelTitle title="Packet delay" note="arrival to delivery, by delivery time" />
-          <ul className="chart-legend" aria-label="Legend">
-            <li><i className="legend-dot" />Each packet</li>
-            <li><i className="legend-line" />Running mean</li>
-            {theory && <li><i className="legend-ref" />Theory W</li>}
-          </ul>
+        </section>
+        <section className="chart-panel" aria-label="Packet delay">
+          <h3>Packet delay</h3>
+          <p className="chart-note">From arrival to delivery, by delivery time.</p>
+          <ChartLegend items={[{ label: "Each packet", color: "var(--series-main)" }, { label: "Running mean", color: "var(--ink)" }, ...(theory ? [{ label: "Theory W", kind: "event" as const }] : [])]} />
           <DelayChart delays={state.delays} mean={state.meanDelay} duration={duration} theoryW={theory?.W ?? null} />
-        </div>
+        </section>
       </div>
 
-      <div className="panel">
-        <PanelTitle title="Event feed" note="latest packet events · t is simulated time" />
-        {state.feed.length === 0
-          ? <p className="metric-empty">Start the traffic to see packets arrive, wait and get delivered.</p>
-          : <ol className="event-feed">{state.feed.slice().reverse().map((line, i) => <li key={`${state.feed.length}-${i}`}>{line}</li>)}</ol>}
-      </div>
+      <SectionTitle title="Event feed" note="Latest packet events; t is simulated time" />
+      {state.feed.length === 0
+        ? <p className="quiet-line">Start the traffic to see packets arrive, wait and leave.</p>
+        : <ol className="event-feed event-feed--wide">{state.feed.slice().reverse().map((line, i) => <li key={`${state.feed.length}-${i}`}>{line}</li>)}</ol>}
     </section>
   );
 }

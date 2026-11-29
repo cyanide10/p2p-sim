@@ -4,35 +4,39 @@ import type { ReactNode } from "react";
 // components are the single DOM shape for each so CSS can lean on them.
 // Visual styling lives in style.css (.page-heading, .notice, .section-title, ...).
 
-/** Standard page header: small caps eyebrow, h1 title, optional lede, optional right-side actions (wrapped in .heading-actions unless actionsWrap is false and the caller renders its own wrapper). actionsLive puts aria-live on the actions wrapper. */
+/**
+ * Page header: a back link when the page sits under another, the title, an
+ * optional lede and actions, and an optional facts row (seed, node, time).
+ */
 export function PageHeading({
   id,
-  eyebrow,
   title,
   lede,
   actions,
-  actionsWrap = true,
+  back,
+  meta,
   actionsLive,
 }: {
   id: string;
-  eyebrow: string;
-  title: string;
+  title: ReactNode;
   lede?: ReactNode;
   actions?: ReactNode;
-  actionsWrap?: boolean;
+  back?: { href: string; label: string };
+  meta?: ReactNode;
   actionsLive?: "polite" | "assertive";
 }) {
   return (
-    <div className="page-heading">
-      <div>
-        <p className="eyebrow">{eyebrow}</p>
-        <h1 id={id}>{title}</h1>
-        {lede && <p className="lede">{lede}</p>}
+    <header className="page-heading">
+      {back && <a className="back-link" href={back.href}>{back.label}</a>}
+      <div className="page-heading-row">
+        <div className="page-heading-text">
+          <h1 id={id}>{title}</h1>
+          {lede && <p className="lede">{lede}</p>}
+        </div>
+        {actions && <div className="heading-actions" {...(actionsLive ? { "aria-live": actionsLive } : {})}>{actions}</div>}
       </div>
-      {actions && (actionsWrap
-        ? <div className="heading-actions" {...(actionsLive ? { "aria-live": actionsLive } : {})}>{actions}</div>
-        : actions)}
-    </div>
+      {meta && <div className="page-heading-meta">{meta}</div>}
+    </header>
   );
 }
 
@@ -83,7 +87,7 @@ export function PanelTitle({
   return (
     <div className={classes}>
       <div className="panel-title-main">
-        {eyebrow && <p className="eyebrow">{eyebrow}</p>}
+        {eyebrow && <p className="panel-kicker">{eyebrow}</p>}
         <h2 id={id}>{title}</h2>
       </div>
       {note && <span>{note}</span>}
@@ -114,7 +118,7 @@ export function Notice({
   );
 }
 
-/** Dashed-border placeholder with icon, bold title, muted body. */
+/** An empty or failed view: what happened, and what to do next. */
 export function EmptyState({
   icon,
   title,
@@ -135,12 +139,12 @@ export function EmptyState({
   );
 }
 
-/** Centered spinner line while data loads. */
+/** A quiet line while data loads. */
 export function LoadingState({ children }: { children: string }) {
   return (
     <div className="loading-state" role="status">
-      <span className="spinner" />
-      {children}
+      <span className="spinner" aria-hidden="true" />
+      {children}…
     </div>
   );
 }

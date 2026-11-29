@@ -22,6 +22,11 @@ const (
 	// time (duration / speed), so a viewer cannot hold a slot for days.
 	MaxStreamWallSeconds = 3600.0
 	maxStreamLine        = 1 << 20 // the final network "done" event carries all metrics
+	// maxMergeLine bounds the single metrics line the partition merger
+	// prints. Attack campaigns record per-node series for every window, so
+	// it is far larger than a stream event; it matches the 64 MiB cap on
+	// partition replies (pdes.maxReplyBytes).
+	maxMergeLine = 64 << 20
 )
 
 // StreamParams describes one live replication: Duration simulated time units,
@@ -92,7 +97,7 @@ func (s *Streamer) Stream(ctx context.Context, p StreamParams, onLine func([]byt
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 
-	return pipeLines(parent, ctx, limit, s.command(ctx, s.Python, StreamArgs(s.Script, p)...), nil, onLine)
+	return pipeLines(parent, ctx, limit, s.command(ctx, s.Python, StreamArgs(s.Script, p)...), nil, maxStreamLine, onLine)
 }
 
 func (s *Streamer) command(ctx context.Context, name string, args ...string) *exec.Cmd {
@@ -103,8 +108,9 @@ func (s *Streamer) command(ctx context.Context, name string, args ...string) *ex
 }
 
 // pipeLines runs cmd (bound to ctx, a child of parent with deadline limit),
-// feeding stdin, and passes each JSON line of stdout to onLine.
-func pipeLines(parent, ctx context.Context, limit time.Duration, cmd *exec.Cmd, stdin []byte, onLine func([]byte) error) error {
+// feeding stdin, and passes each JSON line of stdout (at most maxLine bytes)
+// to onLine.
+func pipeLines(parent, ctx context.Context, limit time.Duration, cmd *exec.Cmd, stdin []byte, maxLine int, onLine func([]byte) error) error {
 	cmd.Env = subprocessEnv()
 	cmd.WaitDelay = 2 * time.Second
 	if stdin != nil {
@@ -121,7 +127,7 @@ func pipeLines(parent, ctx context.Context, limit time.Duration, cmd *exec.Cmd, 
 	}
 
 	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 4096), maxStreamLine)
+	scanner.Buffer(make([]byte, 4096), maxLine)
 	var callbackErr error
 	for scanner.Scan() {
 		line := scanner.Bytes()

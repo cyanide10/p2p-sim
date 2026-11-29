@@ -88,9 +88,9 @@ export function AttackRuntime({
   return (
     <>
       <div className="attack-hud">
-        <div className="attack-hud-live"><span className={playing ? "is-live" : ""} />{playing ? "SIMULATION RUNNING" : clock >= run.config.duration ? "CAMPAIGN COMPLETE" : "SIMULATION PAUSED"}<em className="attack-hud-source">{remoteRun ? executionLabel : "LOCAL MODEL"}</em></div>
-        <div className="attack-hud-title"><span>{scenario.codename}</span><strong>{scenario.label}</strong></div>
-        <div className="attack-hud-phase"><span>PHASE {phaseIndex + 1} / {scenario.phases.length}</span><strong>{phase.label}</strong></div>
+        <div className="attack-hud-live"><span className={playing ? "is-live" : ""} />{playing ? "Playing" : clock >= run.config.duration ? "Campaign complete" : "Paused"}<em className="attack-hud-source">{remoteRun ? executionLabel : "Local preview"}</em></div>
+        <div className="attack-hud-title"><strong>{scenario.label}</strong><span>{scenario.codename}</span></div>
+        <div className="attack-hud-phase"><span>Phase {phaseIndex + 1} of {scenario.phases.length}</span><strong>{phase.label}</strong></div>
         <div className="attack-hud-clock">{durationText(clock)}</div>
       </div>
 

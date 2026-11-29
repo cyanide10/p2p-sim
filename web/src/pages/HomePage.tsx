@@ -1,45 +1,55 @@
-import { ArrowRight, ChevronRight, Network, Play, RadioTower, Share2, ShieldAlert, SplitSquareHorizontal, Waypoints } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createApiClient } from "../api/client";
-import type { MockScenario, RunRecord } from "../api/types";
-import { Notice, SectionTitle } from "../components/PagePrimitives";
-import { StateBadge } from "../components/RunBits";
+import type { ClusterNode, MockScenario, RunRecord } from "../api/types";
+import { Notice, PageHeading, SectionTitle } from "../components/PagePrimitives";
+import { PoolBoard } from "../components/PoolBoard";
+import { KindGlyph, RunLedger } from "../components/RunLedger";
+import { LineBullet, Readout } from "../components/Signals";
 import { startPolling } from "../lib/poll";
-import { NEW_RUN_HREF, runHref } from "../lib/routes";
-import { runHeadline, runSummary, runTitle } from "../lib/runs";
+import { poolUsage } from "../lib/resources";
+import { NEW_RUN_HREF } from "../lib/routes";
+import type { RunKind } from "../lib/runs";
 
-/** Ready-made starting points: one click to a filled-in form. */
-export const SAMPLES = [
+/** Fixed seed for every example, so a demo shows the same numbers each time. */
+const EXAMPLE_SEED = 2026;
+
+/** Ready-made starting points: one click to a form filled with exact values and a seed. */
+export const SAMPLES: Array<{ href: string; kind: RunKind | "live"; title: string; text: string; where: string }> = [
   {
-    href: NEW_RUN_HREF.queue,
-    icon: <Waypoints size={20} />,
+    href: `${NEW_RUN_HREF.queue}?from=example&lambda=0.8&mu=1&replications=100&seed=${EXAMPLE_SEED}`,
+    kind: "queue",
     title: "A queue at 80% load",
-    text: "100 runs of a single-server queue spread over the nodes, checked against the formula.",
+    text: "100 seeded runs of one server queue, spread over the nodes and checked against the M/M/1 formula.",
+    where: "All nodes",
   },
   {
-    href: NEW_RUN_HREF.network,
-    icon: <Share2 size={20} />,
-    title: "A regional ISP network",
-    text: "23 routers and hosts with changing traffic and link failures. Watch it live or average many runs.",
+    href: `${NEW_RUN_HREF.network}?sample=isp&seed=${EXAMPLE_SEED}`,
+    kind: "network",
+    title: "A regional ISP",
+    text: "23 routers and hosts with traffic that changes over time and links that fail. Watch it live, or average many copies.",
+    where: "One node or all nodes",
   },
   {
-    href: `${NEW_RUN_HREF.network}?focus=split`,
-    icon: <SplitSquareHorizontal size={20} />,
-    title: "One network split across nodes",
-    text: "Each node simulates one region of the same network; the result must match a single node exactly.",
+    href: `${NEW_RUN_HREF.network}?sample=isp&seed=${EXAMPLE_SEED}&focus=split`,
+    kind: "pdes",
+    title: "One network, split between nodes",
+    text: "Each node simulates one region and they advance in lock-step. The result must equal a single node's, value for value.",
+    where: "All nodes in step",
   },
   {
-    href: NEW_RUN_HREF.liveQueue,
-    icon: <RadioTower size={20} />,
-    title: "Watch packets queue up",
-    text: "One router simulated in real time on a node. Best for showing the idea in a minute.",
+    href: `${NEW_RUN_HREF.liveQueue}?lambda=0.8&mu=1&seed=${EXAMPLE_SEED}`,
+    kind: "live",
+    title: "Watch packets queue",
+    text: "One router simulated in real time on a node, every packet streamed to this page. The idea in a minute.",
+    where: "One node",
   },
-] as const;
+];
 
 export function HomePage({ scenario }: { scenario: MockScenario }) {
   const api = useMemo(() => createApiClient(scenario), [scenario]);
   const [runs, setRuns] = useState<RunRecord[] | null>(null);
-  const [healthy, setHealthy] = useState<{ up: number; total: number } | null>(null);
+  const [stored, setStored] = useState<number | null>(null);
+  const [nodes, setNodes] = useState<ClusterNode[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -49,7 +59,8 @@ export function HomePage({ scenario }: { scenario: MockScenario }) {
         const [list, cluster] = await Promise.all([api.listRuns(8, 0), api.getCluster()]);
         if (!active) return;
         setRuns(list.runs);
-        setHealthy({ up: cluster.nodes.filter((node) => node.healthy).length, total: cluster.nodes.length });
+        setStored(list.total);
+        setNodes(cluster.nodes);
         setError(null);
       } catch (cause) {
         if (active) setError(cause instanceof Error ? cause.message : "Could not reach the gateway.");
@@ -60,99 +71,97 @@ export function HomePage({ scenario }: { scenario: MockScenario }) {
 
   const running = (runs ?? []).filter((run) => run.state === "running");
   const recent = (runs ?? []).filter((run) => run.state !== "running").slice(0, 5);
+  const healthy = nodes?.filter((node) => node.healthy).length ?? 0;
+  const usage = nodes ? poolUsage(nodes) : null;
 
   return (
     <section className="page-content home" aria-labelledby="home-heading">
-      <div className="home-hero">
-        <div>
-          <h1 id="home-heading">Run simulations across a pool of machines</h1>
-          <p className="lede">
-            p2p-sim spreads discrete-event simulations over several worker nodes, shows them as they run, and checks
-            the results against theory or against a single machine.
-          </p>
+      <div className="hero-panel">
+        <div className="hero-panel-inner">
+          <div className="home-hero-text">
+            <h1 id="home-heading">Spread a simulation across every machine, then check the answer.</h1>
+            <p className="lede">
+              Every node in the pool runs the same program, and whichever one receives a run coordinates it.
+              Runs are seeded, so they repeat exactly, and every report checks itself: against queueing theory,
+              or against the same run on a single node.
+            </p>
+            <div className="home-actions">
+              <a className="button button--signal button--large" href="#/new">Start a run</a>
+              <a className="button button--ghost button--large" href="#/runs">Open past runs</a>
+            </div>
+          </div>
+          <div className="home-hero-board">
+            {nodes ? <PoolBoard nodes={nodes} /> : <p className="hero-waiting">Looking for the nodes…</p>}
+          </div>
         </div>
-        <a className="primary-button home-cta" href="#/new"><Play size={16} fill="currentColor" />Start a run</a>
+        <dl className="hero-readouts" aria-live="polite">
+          <Readout label="Nodes healthy" value={nodes ? `${healthy}/${nodes.length}` : "-/-"} tone={nodes && healthy === nodes.length ? "clear" : nodes ? "caution" : undefined} />
+          <Readout label="Simulation slots busy" value={usage && usage.reporting > 0 ? `${usage.slotsInUse}/${usage.slotsTotal}` : "-/-"} tone={usage && usage.slotsInUse > 0 ? "active" : undefined} />
+          <Readout label="Running now" value={runs ? String(running.length) : "-"} tone={running.length > 0 ? "active" : undefined} />
+          <Readout label="Runs on record" value={stored === null ? "-" : String(stored)} />
+          <a className="hero-readouts-link" href="#/cluster">Node details</a>
+        </dl>
       </div>
 
       {error && <Notice kind="error">{error}</Notice>}
 
-      <SectionTitle title="Try an example" note="Each opens a ready-to-run form" />
-      <div className="sample-grid">
+      <SectionTitle title="Start from an example" note={`Each opens a filled-in form with seed ${EXAMPLE_SEED}, so the numbers repeat`} />
+      <ul className="example-list">
         {SAMPLES.map((sample) => (
-          <a key={sample.title} className="sample-card" href={sample.href}>
-            <span className="sample-icon" aria-hidden="true">{sample.icon}</span>
-            <strong>{sample.title}</strong>
-            <span>{sample.text}</span>
-            <span className="sample-go">Open<ArrowRight size={14} /></span>
-          </a>
+          <li key={sample.title}>
+            <a className="example" href={sample.href}>
+              <span className="example-text">
+                <strong className="title-with-bullet"><LineBullet kind={sample.kind} />{sample.title}</strong>
+                <span>{sample.text}</span>
+              </span>
+              <span className="example-where">{sample.where}</span>
+            </a>
+          </li>
         ))}
-      </div>
+      </ul>
 
       {running.length > 0 && (
         <>
           <SectionTitle title="Running now" />
-          <RunList runs={running} />
+          <RunLedger runs={running} />
         </>
       )}
 
-      <SectionTitle title="Recent runs" action={<a className="section-link" href="#/runs">All runs<ChevronRight size={14} /></a>} />
-      {runs === null ? <p className="muted">Loading…</p>
-        : recent.length === 0 ? <p className="home-empty">No finished runs yet. Pick an example above to make the first one.</p>
-          : <RunList runs={recent} />}
-
-      <a className="cluster-strip" href="#/cluster">
-        <Network size={18} />
-        {healthy ? <span><strong>{healthy.up} of {healthy.total}</strong> nodes healthy</span> : <span>Checking the nodes…</span>}
-        <span className="section-link">Cluster<ChevronRight size={14} /></span>
-      </a>
+      <SectionTitle title="Recent runs" action={<a className="text-link" href="#/runs">All runs</a>} />
+      {runs === null ? <p className="quiet-line">Loading runs…</p>
+        : <RunLedger runs={recent} empty={<>No finished runs yet. Open an example above to make the first one.</>} />}
     </section>
   );
 }
 
-function RunList({ runs }: { runs: RunRecord[] }) {
-  return (
-    <ul className="run-list">
-      {runs.map((run) => (
-        <li key={run.run_id}>
-          <a className="run-row" href={runHref(run.run_id)}>
-            <span className="run-row-main"><strong>{runTitle(run)}</strong><span>{runSummary(run)}</span></span>
-            <span className="run-row-result">{runHeadline(run.report) ?? (run.state === "running" ? "In progress" : "")}</span>
-            <StateBadge state={run.state} />
-            <ChevronRight size={18} aria-hidden="true" className="run-row-chevron" />
-          </a>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** The New run chooser: what each kind of run shows and whether it uses the nodes. */
+/** The New run chooser: what each kind of run shows, and where it runs. */
 export function NewRunPage() {
-  const kinds = [
-    { href: NEW_RUN_HREF.queue, icon: <Waypoints size={22} />, title: "Queue batch", shows: "Many runs of a single-server (M/M/1) queue, averaged and compared with the formula.", cluster: "Uses all nodes" },
-    { href: NEW_RUN_HREF.network, icon: <Share2 size={22} />, title: "Network", shows: "Draw a packet network with traffic and failures. Watch one run live, average many, or split one across nodes.", cluster: "Uses all nodes" },
-    { href: NEW_RUN_HREF.attack, icon: <ShieldAlert size={22} />, title: "Attack campaign", shows: "A cyber-attack against a model organisation, from first foothold to recovery.", cluster: "In the browser or on the nodes" },
-    { href: NEW_RUN_HREF.liveQueue, icon: <RadioTower size={22} />, title: "Live queue", shows: "One router simulated in real time on a node, packet by packet. Not stored as a run.", cluster: "Uses one node" },
+  const kinds: Array<{ href: string; kind: RunKind | "live"; title: string; shows: string; where: string; stored: string }> = [
+    { href: NEW_RUN_HREF.queue, kind: "queue", title: "Queue batch", shows: "Many seeded runs of a single-server (M/M/1) queue, averaged and compared with the formula. The clearest test that distributing work changes nothing.", where: "All nodes", stored: "Yes" },
+    { href: NEW_RUN_HREF.network, kind: "network", title: "Network", shows: "Draw routers, hosts and links, give them traffic and failures. Watch one copy live, average many copies, or split one copy between nodes.", where: "One node, all nodes, or all nodes in step", stored: "Yes, except live viewing" },
+    { href: NEW_RUN_HREF.attack, kind: "attack", title: "Attack campaign", shows: "A cyber-attack against a model organisation, from first foothold to recovery, replayable from its seed.", where: "This browser, one node, or all nodes in step", stored: "When it runs on nodes" },
+    { href: NEW_RUN_HREF.liveQueue, kind: "live", title: "Live queue", shows: "One router queue simulated in real time, every packet streamed to the page as it arrives, waits and leaves.", where: "One node", stored: "No, it plays once" },
   ];
   return (
     <section className="page-content" aria-labelledby="new-heading">
-      <div className="page-heading">
-        <div>
-          <p className="eyebrow">NEW RUN</p>
-          <h1 id="new-heading">What do you want to simulate?</h1>
-          <p className="lede">Each choice opens a form with sensible values already filled in.</p>
-        </div>
-      </div>
-      <div className="chooser-grid">
+      <PageHeading id="new-heading" title="What do you want to simulate?" lede="Each choice opens a form with working values already filled in." />
+      <ul className="kind-list">
         {kinds.map((kind) => (
-          <a key={kind.title} className="chooser-card" href={kind.href}>
-            <span className="sample-icon" aria-hidden="true">{kind.icon}</span>
-            <strong>{kind.title}</strong>
-            <span>{kind.shows}</span>
-            <span className="chooser-tag">{kind.cluster}</span>
-          </a>
+          <li key={kind.title}>
+            <a className="kind-option" href={kind.href}>
+              <KindGlyph kind={kind.kind} />
+              <span className="kind-option-text">
+                <strong className="title-with-bullet"><LineBullet kind={kind.kind} />{kind.title}</strong>
+                <span>{kind.shows}</span>
+              </span>
+              <dl className="kind-option-facts">
+                <div><dt>Runs on</dt><dd>{kind.where}</dd></div>
+                <div><dt>Kept in Runs</dt><dd>{kind.stored}</dd></div>
+              </dl>
+            </a>
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
   );
 }

@@ -1,15 +1,17 @@
-import { ArrowRight, RotateCcw, Unplug, WifiOff } from "lucide-react";
-import { RunError } from "../components/RunError";
 import { useEffect, useMemo, useState } from "react";
+import { RunError } from "../components/RunError";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
 import type { AttackReport, AttackStatus, GatewayConfig, MockScenario, PDESReport, PDESStatus, RunRecord, RunState, RunStatus } from "../api/types";
 import { isAttackScenario, isNetworkScenario } from "../api/types";
 import { NetworkPlayer } from "../components/NetworkPlayer";
 import { PartitionMap } from "../components/PartitionMap";
 import { PartitionTimingList } from "../components/PartitionTiming";
-import { ProgressBar, StateBadge, TaskGrid } from "../components/RunBits";
-import { EmptyState, LoadingState, Notice, PageHeading, SectionTitle, StatStrip } from "../components/PagePrimitives";
+import { LockstepTracks, ProgressBar, ReplicationTrack, TaskGrid } from "../components/RunBits";
+import { EmptyState, LoadingState, Notice, SectionTitle } from "../components/PagePrimitives";
+import { PoolBoard } from "../components/PoolBoard";
+import { usePool } from "../components/usePool";
 import { formatDuration } from "../lib/format";
+import { runHref } from "../lib/routes";
 import { batchStatus } from "../lib/status";
 import { partitionBreakdown } from "../lib/pdes";
 
@@ -17,7 +19,7 @@ const POLL_MS = 500;
 
 /** The copies of a run that the player can replay: seed = base_seed + index. */
 export function copyList(baseSeed: number, replications: number) {
-  return Array.from({ length: Math.min(replications, 100) }, (_, i) => ({ label: `Copy ${i + 1} (seed ${baseSeed + i})`, seed: baseSeed + i }));
+  return Array.from({ length: Math.min(replications, 100) }, (_, i) => ({ label: `Copy ${i + 1}, seed ${baseSeed + i}`, seed: baseSeed + i }));
 }
 const MAX_BACKOFF_MS = 8000;
 
@@ -109,110 +111,101 @@ export function LivePage({ runId, scenario, mockEnabled }: { runId: string; scen
 
   if (loadError) {
     return (
-      <section className="page-content">
-        <EmptyState icon={<WifiOff size={22} />} title={loadError.notFound ? "Run not found" : "Unable to load run"}>
-          <span>{loadError.notFound ? "The gateway has no record of this run." : loadError.message}</span>
-          <a href="#/new">Launch a new run</a>
-        </EmptyState>
-      </section>
+      <EmptyState title={loadError.notFound ? "This run is not on record" : "The run could not be loaded"}>
+        <span>{loadError.notFound ? "The gateway has no run with this address. It may have been started on another gateway." : loadError.message}</span>
+        <a href="#/new">Start a new run</a>
+      </EmptyState>
     );
   }
   if (!record) {
-    return <section className="page-content"><LoadingState>Loading run</LoadingState></section>;
+    return <LoadingState>Loading the run</LoadingState>;
   }
   if (record.params.kind === "pdes" || record.params.kind === "attack") {
     return <SpecializedLiveView kind={record.params.kind} api={api} runId={runId} record={record} status={status} state={state} />;
   }
+  return <BatchLiveView api={api} runId={runId} record={record} status={status} state={state} config={config} pollError={pollError} mockEnabled={mockEnabled} />;
+}
 
+/** Where to go after a lost or failed queue or network batch: the same seed on another node. */
+const resubmitHref = (runId: string) => `#/new/queue?resubmit=${encodeURIComponent(runId)}`;
+
+function BatchLiveView({ api, runId, record, status, state, config, pollError, mockEnabled }: {
+  api: ApiClient;
+  runId: string;
+  record: RunRecord;
+  status: RunStatus | null;
+  state: RunState;
+  config: GatewayConfig | null;
+  pollError: string | null;
+  mockEnabled: boolean;
+}) {
+  const pool = usePool(api, state === "running");
   const legacyStatus = batchStatus(status);
   const total = legacyStatus?.replications ?? record.params.replications;
   const counts = legacyStatus ?? { pending: total, assigned: 0, complete: 0, failed: 0, failed_attempts: 0 };
   const peers = config?.peers.map((peer) => peer.id) ?? [];
+  const isNetwork = record.params.kind === "network";
   const phaseLabel = legacyStatus?.phase === "serial_baseline"
-    ? "Serial baseline on coordinator"
-    : legacyStatus?.phase === "complete"
-      ? "Finished"
-      : "Distributed replications";
+    ? `Now repeating the same seeds on ${record.coordinator} alone, to check the results match and to time it`
+    : legacyStatus?.phase === "complete" || state === "complete"
+      ? "All replications are in"
+      : `Each node takes the next replication as soon as it is free. Seeds run from ${record.params.base_seed} to ${record.params.base_seed + total - 1}.`;
 
   return (
-    <section className="page-content" aria-labelledby="live-heading">
-      <PageHeading
-        id="live-heading"
-        eyebrow="LIVE BATCH"
-        title="Batch progress"
-        lede={<>{phaseLabel}{state === "running" ? " · updating every 0.5 s" : ""}</>}
-        actions={<StateBadge state={state} />}
-        actionsLive="polite"
-      />
-      <StatStrip variant="meta" items={[
-        { label: "Coordinator", value: record.coordinator },
-        { label: "Base seed", value: record.params.base_seed },
-        { label: "Elapsed", value: formatDuration(legacyStatus?.elapsed_seconds) },
-        record.params.kind === "network"
-          ? { label: "Network", value: isNetworkScenario(record.params.scenario) ? `${record.params.scenario.nodes.length} nodes · ${record.params.scenario.flows.length} flows` : "scenario" }
-          : { label: "λ / μ", value: <>{record.params.lambda} / {record.params.mu}</> },
-        { label: "Batch ID", value: record.batch_id, wide: true },
-      ]} />
-
+    <div className="live-view">
       {state === "coordinator_lost" && (
-        <div className="lost-banner" role="alert">
-          <Unplug size={20} />
-          <div>
-            <strong>The coordinator {record.coordinator} stopped responding</strong>
-            <p>Batch state lives only on the coordinating node, so this batch cannot finish. Seeds fully determine results: resubmitting with the same base seed on another node reproduces it exactly.</p>
-            <a className="banner-action" href={`#/new/queue?resubmit=${encodeURIComponent(runId)}`}><RotateCcw size={15} />Resubmit on another node with the same base seed</a>
-          </div>
+        <div className="signal-banner signal-banner--danger" role="alert">
+          <strong>{record.coordinator} stopped answering, so this batch cannot finish.</strong>
+          <p>A batch's state lives only on the node that coordinates it. The seeds fix every result, so running it again with the same seed on another node gives exactly the same numbers.</p>
+          <a className="button button--primary" href={resubmitHref(runId)}>Run again on another node</a>
         </div>
       )}
       {state === "complete" && (
-        <div className="complete-banner" role="status">
-          <span><strong>Batch complete.</strong> {record.params.kind === "network" ? "The network results are ready." : "The final report is ready."}</span>
-          <a className="banner-action" href={`#/runs/${encodeURIComponent(runId)}?tab=results`}>View report<ArrowRight size={15} /></a>
+        <div className="signal-banner signal-banner--clear" role="status">
+          <strong>{isNetwork ? "Every copy is in." : "Every replication is in."}</strong>
+          <a className="button button--primary" href={runHref(runId, "results")}>Read the results</a>
         </div>
       )}
-      {state === "failed" || state === "unknown" ? (
-        <Notice kind="error"><span>The gateway lost track of this batch before it finished, so its result is unknown. <a href={`#/new/queue?resubmit=${encodeURIComponent(runId)}`}>Run it again with the same seed</a> or <a href="#/cluster">check the cluster</a>.</span></Notice>
-      ) : null}
-      {pollError && state === "running" && (
-        <Notice kind="warning">Status unavailable: {pollError} Retrying with backoff.</Notice>
+      {(state === "failed" || state === "unknown") && (
+        <Notice kind="error"><span>The gateway lost track of this batch before it finished, so its result is unknown. <a href={resubmitHref(runId)}>Run it again with the same seed</a>, or <a href="#/cluster">check the nodes</a>.</span></Notice>
       )}
-      {legacyStatus?.stale && state !== "coordinator_lost" && (
-        <Notice kind="warning">Showing the last stored snapshot; the coordinator did not answer.</Notice>
-      )}
+      {pollError && state === "running" && <Notice kind="warning">No status from {record.coordinator}: {pollError} Trying again.</Notice>}
+      {legacyStatus?.stale && state !== "coordinator_lost" && <Notice kind="warning">This is the last stored snapshot; the coordinator did not answer.</Notice>}
 
-      <div className="panel">
-        <ProgressBar counts={counts} total={total} label="Distributed replications" />
-        <dl className="count-grid">
-          <div><dt>Complete</dt><dd>{counts.complete.toLocaleString()}</dd></div>
-          <div><dt>In flight</dt><dd>{counts.assigned.toLocaleString()}</dd></div>
-          <div><dt>Pending</dt><dd>{counts.pending.toLocaleString()}</dd></div>
-          <div className={counts.failed > 0 ? "count-bad" : ""}><dt>Failed</dt><dd>{counts.failed.toLocaleString()}</dd></div>
-          <div className={counts.failed_attempts > 0 ? "count-warn" : ""}><dt>Failed attempts (retried)</dt><dd>{counts.failed_attempts.toLocaleString()}</dd></div>
-        </dl>
-        {legacyStatus?.serial_baseline && (
-          <ProgressBar counts={legacyStatus.serial_baseline} total={total} label={`Serial baseline on ${record.coordinator}`} />
-        )}
+      <div className="live-split">
+        <section className="live-main" aria-label="Progress">
+          <SectionTitle title={isNetwork ? "Copies of the network" : "Replications"} note={`${formatDuration(legacyStatus?.elapsed_seconds)} elapsed`} />
+          <p className="live-phase">{phaseLabel}</p>
+          <ReplicationTrack counts={counts} total={total} />
+          {legacyStatus?.serial_baseline && (
+            <ProgressBar counts={legacyStatus.serial_baseline} total={total} label={`Check run on ${record.coordinator} alone`} />
+          )}
+        </section>
+        <aside className="live-aside" aria-label="The pool">
+          {pool && <PoolBoard nodes={pool} coordinator={record.coordinator} size="compact"
+            caption={`${record.coordinator} coordinates; every healthy node, itself included, runs replications.`} />}
+        </aside>
       </div>
 
       {isNetworkScenario(record.params.scenario) ? (
         <>
-          <SectionTitle title="Watch the traffic" note="while the copies compute, play any of them here" />
+          <SectionTitle title="Watch the traffic" note="While the copies compute, play any one of them here" />
           <NetworkPlayer api={api} scenario={record.params.scenario} copies={copyList(record.params.base_seed, record.params.replications)} />
         </>
-      ) : Boolean(config?.features?.task_grid) ? (
+      ) : config?.features?.task_grid ? (
         <>
-          <SectionTitle title="Replications" note={`${total.toLocaleString()} tasks`} />
-          <TaskGrid tasks={legacyStatus?.tasks} enabled={true} peers={peers} mock={mockEnabled} />
+          <SectionTitle title="Each replication" note={`${total.toLocaleString()} tasks`} />
+          <TaskGrid tasks={legacyStatus?.tasks} enabled peers={peers} mock={mockEnabled} />
         </>
       ) : null}
-    </section>
+    </div>
   );
 }
 
 /**
- * Shared live view for partitioned runs. PDES network runs and attack campaigns
- * report the same window/partition shape, so they differ only in their labels,
- * rerun endpoint and the PDES-only topology preview.
+ * Shared live view for partitioned runs. Network PDES runs and attack
+ * campaigns report the same window and partition shape, so they differ only
+ * in their wording, their rerun call and the network-only map.
  */
 function SpecializedLiveView({ kind, api, runId, record, status, state }: {
   kind: "pdes" | "attack";
@@ -236,6 +229,9 @@ function SpecializedLiveView({ kind, api, runId, record, status, state }: {
   const attackScenario = isAttackScenario(record.params.scenario) ? record.params.scenario : undefined;
   const duration = kind === "pdes" ? networkScenario?.duration ?? 0 : attackScenario?.duration ?? 0;
   const canRerun = kind === "pdes" ? Boolean(networkScenario) : Boolean(attackScenario);
+  const participants = pdesStatus?.participants ?? pdesReport?.participants;
+  const windowsTotal = partitionedStatus?.windows_total || report?.plan.windows || 0;
+  const windowsDone = state === "complete" ? windowsTotal : partitionedStatus?.windows_done ?? 0;
 
   useEffect(() => {
     let active = true;
@@ -257,85 +253,91 @@ function SpecializedLiveView({ kind, api, runId, record, status, state }: {
         if (!networkScenario) return;
         const routerCount = networkScenario.nodes.filter((node) => node.kind === "router").length;
         const parts = Math.min(survivors.length, routerCount);
-        if (parts < 1 || survivors.length < 1) throw new Error("No surviving nodes are available to rerun this scenario.");
+        if (parts < 1 || survivors.length < 1) throw new Error("No surviving nodes are available to run this network again.");
         const created = await api.createPDESRun(
           survivors[0].id, networkScenario, parts, record.params.base_seed, record.params.baseline ?? true,
         );
-        window.location.hash = `#/runs/${encodeURIComponent(created.run_id)}?tab=live`;
+        window.location.hash = runHref(created.run_id, "live");
       } else {
         if (!attackScenario) return;
         const parts = Math.min(survivors.length, attackScenario.nodes.length);
-        if (parts < 1 || survivors.length < 1) throw new Error("No surviving nodes are available to rerun this campaign.");
+        if (parts < 1 || survivors.length < 1) throw new Error("No surviving nodes are available to run this campaign again.");
         const created = await api.createAttackRun(
           survivors[0].id, attackScenario, parts, record.params.base_seed, record.params.baseline ?? true,
         );
-        window.location.hash = `#/runs/${encodeURIComponent(created.run_id)}?tab=live`;
+        window.location.hash = runHref(created.run_id, "live");
       }
     } catch (cause) {
-      const fallback = kind === "pdes" ? "Could not rerun on surviving nodes." : "Could not rerun the campaign on surviving nodes.";
-      setRerunError(cause instanceof Error ? cause.message : fallback);
+      setRerunError(cause instanceof Error ? cause.message : "Could not start the run again on the surviving nodes.");
     } finally {
       setRerunning(false);
     }
   };
 
-  const windowsLabel = kind === "pdes" ? "Simulation windows" : "Campaign windows";
+  const rerunButton = canRerun && (
+    <button className="button button--primary" type="button" disabled={rerunning} onClick={() => void rerun()}>
+      {rerunning ? "Starting…" : "Run again on the surviving nodes"}
+    </button>
+  );
+
   return (
-    <section className="page-content" aria-labelledby="live-heading">
-      <PageHeading
-        id="live-heading"
-        eyebrow={kind === "pdes" ? "PARTITIONED RUN" : "PARTITIONED THREAT CAMPAIGN"}
-        title={kind === "pdes" ? "PDES progress" : "Campaign progress"}
-        lede={<>{partitionedStatus?.phase ?? "Waiting for status"} · seed {record.params.base_seed}</>}
-        actions={<StateBadge state={state} />}
+    <div className="live-view">
+      {state === "failed" && (
+        <div className="signal-banner signal-banner--danger" role="alert">
+          <RunError title={`${kind === "pdes" ? "The split run" : "The campaign"} failed${partitionedStatus?.failed_node ? ` on ${partitionedStatus.failed_node}` : ""}.`} raw={partitionedStatus?.error ?? report?.error} fallback="The coordinator reported a worker failure." />
+          <p>Partitions keep no checkpoints, so the run stops as a whole. The same scenario and seed give the same result on fewer nodes.</p>
+          <div className="banner-actions">{rerunButton}<a className="button button--quiet" href={runHref(runId, "results")}>Read the failure report</a></div>
+        </div>
+      )}
+      {state === "coordinator_lost" && (
+        <div className="signal-banner signal-banner--danger" role="alert">
+          <strong>{record.coordinator} stopped answering.</strong>
+          <p>{kind === "pdes" ? "The partitions' state lived only in memory." : "The campaign's state lived only in memory."} Start the same {kind === "pdes" ? "scenario" : "campaign"} with the same seed on the nodes that are left.</p>
+          {rerunButton && <div className="banner-actions">{rerunButton}</div>}
+        </div>
+      )}
+      {rerunError && <Notice kind="error">{rerunError}</Notice>}
+      {state === "complete" && (
+        <div className="signal-banner signal-banner--clear" role="status">
+          <strong>{kind === "pdes" ? "Every partition has finished and the results are merged." : "Every partition has finished and the campaign samples are merged."}</strong>
+          <a className="button button--primary" href={runHref(runId, "results")}>Read the results</a>
+        </div>
+      )}
+      {partitionedStatus?.stale && <Notice kind="warning">This is the last stored snapshot; the coordinator is unavailable.</Notice>}
+
+      <SectionTitle
+        title={kind === "pdes" ? "One network, advancing in lock-step" : "One campaign, advancing in lock-step"}
+        note={partitionedStatus?.phase ? `Phase: ${partitionedStatus.phase}` : "Waiting for the first status"}
       />
-      <StatStrip variant="meta" items={[
-        { label: "Coordinator", value: record.coordinator },
-        { label: "Partitions", value: record.params.parts ?? report?.plan.parts ?? "--" },
-        { label: "Simulated time", value: partitionedStatus ? `${partitionedStatus.simulated_time.toFixed(2)} / ${duration} s` : "--" },
-        { label: "Batch ID", value: record.batch_id, wide: true },
-      ]} />
-      <div className="panel">
-        <ProgressBar
-          done={partitionedStatus?.windows_done ?? 0}
-          total={partitionedStatus?.windows_total ?? 0}
-          label={windowsLabel}
-          percentageDigits={1}
-        />
-      </div>
-      {kind === "pdes" && <StatStrip variant="tiles" items={[
-        { label: "Packets sent", value: (pdesTotals?.sent ?? 0).toLocaleString() },
-        { label: "Delivered", value: (pdesTotals?.delivered ?? 0).toLocaleString() },
-        { label: "Dropped", value: (pdesTotals?.dropped ?? 0).toLocaleString() },
-        { label: "Crossed between nodes", value: crossed.toLocaleString(), small: " packets" },
-      ]} />}
+      <LockstepTracks
+        participants={participants}
+        partitions={partitionedStatus?.partitions ?? report?.partitions ?? {}}
+        done={windowsDone}
+        total={windowsTotal}
+        simulated={state === "complete" ? duration : partitionedStatus?.simulated_time ?? 0}
+        duration={duration}
+        running={state === "running"}
+      />
+
+      {kind === "pdes" && (
+        <dl className="figures">
+          <div><dt>Packets sent</dt><dd>{(pdesTotals?.sent ?? 0).toLocaleString()}</dd></div>
+          <div><dt>Delivered</dt><dd>{(pdesTotals?.delivered ?? 0).toLocaleString()}</dd></div>
+          <div><dt>Dropped</dt><dd>{(pdesTotals?.dropped ?? 0).toLocaleString()}</dd></div>
+          <div><dt>Handed between nodes</dt><dd>{crossed.toLocaleString()}</dd></div>
+        </dl>
+      )}
+
       {kind === "pdes" && networkScenario && pdesReport?.plan && <>
-        <SectionTitle title="Live network" note={pdesStatus?.live
-          ? `load at t = ${pdesStatus.live.simulated_time.toFixed(1)} s · each node simulates its outlined region`
-          : "each node simulates its outlined region · load appears once the run starts"} />
-        <PartitionMap scenario={networkScenario} plan={pdesReport.plan} participants={pdesStatus?.participants ?? pdesReport.participants}
+        <SectionTitle title="Who simulates what" note={pdesStatus?.live
+          ? `Load at ${pdesStatus.live.simulated_time.toFixed(1)} s of simulated time`
+          : "Load appears once the run starts"} />
+        <PartitionMap scenario={networkScenario} plan={pdesReport.plan} participants={participants}
           load={pdesStatus?.live} cutTraffic={pdesStatus?.cut_traffic ?? pdesReport.cut_traffic} />
       </>}
-      {partitionedStatus?.stale && <Notice kind="warning">Showing the last stored partition snapshot; the coordinator is unavailable.</Notice>}
-      {state === "failed" && <Notice kind="error">
-        <RunError title={`${kind === "pdes" ? "Partitioned run failed" : "Campaign failed"}${partitionedStatus?.failed_node ? ` on ${partitionedStatus.failed_node}` : ""}.`} raw={partitionedStatus?.error ?? report?.error} fallback="The coordinator reported a worker failure." />
-        {canRerun && <button className="ghost-button" type="button" disabled={rerunning} onClick={() => void rerun()}>{rerunning ? "Rerunning…" : "Rerun on surviving nodes"}</button>}
-        <a className="banner-action" href={`#/runs/${encodeURIComponent(runId)}?tab=results`}>View failure report<ArrowRight size={15} /></a>
-      </Notice>}
-      {state === "coordinator_lost" && <div className="lost-banner" role="alert">
-        <Unplug size={20} /><div><strong>The coordinator {record.coordinator} stopped responding</strong>
-          <p>{kind === "pdes"
-            ? "The partition state was volatile; restart the same scenario and base seed on the surviving nodes."
-            : "The campaign state was volatile; restart the same campaign and base seed on the surviving nodes."}</p>
-          {canRerun && <button className="ghost-button" type="button" disabled={rerunning} onClick={() => void rerun()}>{rerunning ? "Rerunning…" : "Rerun on surviving nodes"}</button>}
-        </div>
-      </div>}
-      {rerunError && <Notice kind="error">{rerunError}</Notice>}
-      {state === "complete" && <div className="complete-banner" role="status">
-        <span><strong>{kind === "pdes" ? "Partitioned run complete." : "Campaign complete."}</strong> {kind === "pdes" ? "Merged metrics are ready." : "Merged campaign samples are ready."}</span>
-        <a className="banner-action" href={`#/runs/${encodeURIComponent(runId)}?tab=results`}>View report<ArrowRight size={15} /></a></div>}
-      <SectionTitle title="Per-partition timing" note="compute versus barrier wait" />
+
+      <SectionTitle title="Where each node's time goes" note="Computing its region, or waiting at the barrier for the slowest node" />
       <PartitionTimingList breakdown={timing} legend />
-    </section>
+    </div>
   );
 }

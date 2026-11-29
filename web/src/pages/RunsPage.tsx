@@ -1,16 +1,25 @@
-import { ChevronRight, ListChecks, Plus } from "lucide-react";
+import { Star } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createApiClient } from "../api/client";
 import type { MockScenario, RunRecord, RunState } from "../api/types";
 import { EmptyState, LoadingState, Notice, PageHeading } from "../components/PagePrimitives";
-import { StateBadge } from "../components/RunBits";
+import { RunLedger } from "../components/RunLedger";
+import { compareHref, getBaseline, setBaseline } from "../lib/baseline";
 import { startPolling } from "../lib/poll";
-import { NEW_RUN_HREF, runHref } from "../lib/routes";
-import { KIND_LABEL, runHeadline, runKind, runSummary, runTitle, type RunKind } from "../lib/runs";
+import { NEW_RUN_HREF } from "../lib/routes";
+import { KIND_LABEL, runKind, type RunKind } from "../lib/runs";
 
 const PAGE = 25;
 
-/** One row per stored run, newest first; the way back to any earlier result. */
+const STATES: Array<{ id: RunState | "all"; label: string }> = [
+  { id: "all", label: "Any state" },
+  { id: "running", label: "Running" },
+  { id: "complete", label: "Finished" },
+  { id: "failed", label: "Failed" },
+  { id: "coordinator_lost", label: "Lost contact" },
+];
+
+/** Every stored run, newest first: the way back to any earlier result. */
 export function RunsPage({ scenario, filterState }: { scenario: MockScenario; filterState: string | null }) {
   const api = useMemo(() => createApiClient(scenario), [scenario]);
   const [runs, setRuns] = useState<RunRecord[] | null>(null);
@@ -18,6 +27,15 @@ export function RunsPage({ scenario, filterState }: { scenario: MockScenario; fi
   const [limit, setLimit] = useState(PAGE);
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState<RunKind | "all">("all");
+  // Ticked rows feed Compare; the starred row is the baseline it is read against.
+  const [picked, setPicked] = useState<string[]>([]);
+  const [baseline, setBaselineState] = useState<string | null>(getBaseline);
+  const togglePick = (id: string) => setPicked((list) => (list.includes(id) ? list.filter((v) => v !== id) : [...list, id]));
+  const toggleBaseline = (id: string) => {
+    const next = baseline === id ? null : id;
+    setBaseline(next);
+    setBaselineState(next);
+  };
   const [state, setState] = useState<RunState | "all">(
     filterState === "running" || filterState === "complete" || filterState === "failed" ? filterState : "all",
   );
@@ -45,62 +63,63 @@ export function RunsPage({ scenario, filterState }: { scenario: MockScenario; fi
     <section className="page-content" aria-labelledby="runs-heading">
       <PageHeading
         id="runs-heading"
-        eyebrow="HISTORY"
         title="Runs"
-        lede="Every simulation started on this gateway, newest first. Open one to watch it or read its results."
-        actions={<a className="primary-button heading-cta" href="#/new"><Plus size={16} />New run</a>}
+        lede="Every run started through this gateway, newest first. Each keeps its seed, so any of them can be run again to the same result."
+        actions={<a className="button button--primary" href="#/new">New run</a>}
       />
       {error && <Notice kind="error">{error}</Notice>}
 
-      <div className="runs-filters" role="group" aria-label="Filter runs">
-        <label className="filter-field"><span>Kind</span>
-          <select value={kind} onChange={(event) => setKind(event.target.value as RunKind | "all")}>
-            <option value="all">All kinds</option>
-            {(Object.keys(KIND_LABEL) as RunKind[]).map((value) => <option key={value} value={value}>{KIND_LABEL[value]}</option>)}
-          </select>
-        </label>
-        <label className="filter-field"><span>Status</span>
+      <div className="runs-toolbar">
+        <div className="segmented" role="group" aria-label="Filter by kind">
+          <button type="button" aria-pressed={kind === "all"} onClick={() => setKind("all")}>All kinds</button>
+          {(Object.keys(KIND_LABEL) as RunKind[]).map((value) => (
+            <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}>{KIND_LABEL[value]}</button>
+          ))}
+        </div>
+        <label className="inline-select">
+          <span>State</span>
           <select value={state} onChange={(event) => setState(event.target.value as RunState | "all")}>
-            <option value="all">Any status</option>
-            <option value="running">Running</option>
-            <option value="complete">Finished</option>
-            <option value="failed">Failed</option>
-            <option value="coordinator_lost">Lost contact</option>
+            {STATES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
           </select>
         </label>
-        <span className="runs-count">{runs ? `${shown.length} shown · ${total} stored` : ""}</span>
+        <span className="runs-count">{runs ? `${shown.length} shown of ${total} stored` : ""}</span>
+      </div>
+
+      <div className={`compare-bar${picked.length > 0 ? " is-active" : ""}`} role="status">
+        <span>{picked.length === 0 ? "Tick two or more runs to compare them side by side. Star one to read the others against it." : `${picked.length} selected${picked.length === 1 ? ". Pick one more." : ""}`}</span>
+        {picked.length > 0 && <button type="button" className="text-button" onClick={() => setPicked([])}>Clear</button>}
+        {picked.length >= 2 && <a className="button button--primary" href={compareHref(picked, baseline)}>Compare {picked.length} runs</a>}
       </div>
 
       {runs === null && !error ? (
         <LoadingState>Loading runs</LoadingState>
       ) : runs !== null && runs.length === 0 ? (
-        <EmptyState icon={<ListChecks size={22} />} title="No runs yet">
-          <span>Start one from New run, or try a ready-made example on the Home page.</span>
+        <EmptyState title="No runs yet">
+          <span>A run appears here as soon as it starts.</span>
           <a href={NEW_RUN_HREF.queue}>Start a queue batch</a>
         </EmptyState>
       ) : (
-        <ul className="run-list">
-          {shown.map((run) => {
-            const headline = runHeadline(run.report);
-            return (
-              <li key={run.run_id}>
-                <a className="run-row" href={runHref(run.run_id)}>
-                  <span className="run-row-main">
-                    <strong>{runTitle(run)}</strong>
-                    <span>{runSummary(run)} · node in charge: {run.coordinator}</span>
-                  </span>
-                  <span className="run-row-result">{headline ?? (run.state === "running" ? "In progress" : "")}</span>
-                  <StateBadge state={run.state} />
-                  <ChevronRight size={18} aria-hidden="true" className="run-row-chevron" />
-                </a>
-              </li>
-            );
-          })}
-          {shown.length === 0 && <li className="run-list-empty">No runs match these filters.</li>}
-        </ul>
+        <RunLedger
+          runs={shown}
+          rowClass={(run) => `${picked.includes(run.run_id) ? "is-picked" : ""}${baseline === run.run_id ? " is-baseline" : ""}`}
+          lead={(run) => (
+            <label className="run-line-pick">
+              <input type="checkbox" checked={picked.includes(run.run_id)} onChange={() => togglePick(run.run_id)} />
+              <span className="sr-only">Select this {KIND_LABEL[runKind(run)].toLowerCase()} to compare</span>
+            </label>
+          )}
+          trail={(run) => (
+            <button type="button" className={`baseline-star${baseline === run.run_id ? " is-on" : ""}`} aria-pressed={baseline === run.run_id}
+              aria-label={baseline === run.run_id ? "This run is the baseline. Unset it." : "Make this run the baseline"}
+              title={baseline === run.run_id ? "Baseline run (select to unset)" : "Make this the baseline"} onClick={() => toggleBaseline(run.run_id)}>
+              <Star size={16} fill={baseline === run.run_id ? "currentColor" : "none"} aria-hidden="true" />
+            </button>
+          )}
+          empty="No runs match these filters."
+        />
       )}
       {runs !== null && runs.length < total && (
-        <button type="button" className="ghost-button runs-more" onClick={() => setLimit((value) => value + PAGE)}>Show older runs</button>
+        <button type="button" className="button button--quiet runs-more" onClick={() => setLimit((value) => value + PAGE)}>Show older runs</button>
       )}
     </section>
   );

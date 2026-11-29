@@ -1,8 +1,9 @@
-import { ArrowRight, Dices, LoaderCircle, Play, RotateCcw, Server, TriangleAlert } from "lucide-react";
+import { Dices, LoaderCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, createApiClient } from "../api/client";
 import type { GatewayConfig, MockScenario, Peer, RunCreated, RunParameters, RunRecord } from "../api/types";
 import { LoadingState, Notice, PageHeading } from "../components/PagePrimitives";
+import { Lamp, NodePicker, SeedPlate } from "../components/Signals";
 import { startRun } from "../lib/resubmit";
 import { randomSeed, validateRun, type RunField } from "../lib/validation";
 
@@ -19,18 +20,24 @@ type NumericFieldConfig = {
 
 const fieldsBySection: Record<"queue" | "sampling" | "advanced", NumericFieldConfig[]> = {
   queue: [
-    { name: "lambda", label: "Arrival rate (λ)", description: "Requests arriving per simulation time unit", min: 0, step: "any" },
-    { name: "mu", label: "Service rate (μ)", description: "Requests served per simulation time unit", min: 0, step: "any" },
-    { name: "sim_time", label: "Simulation time", description: "Total simulated time per trial", min: 0, step: "any" },
-    { name: "warmup_time", label: "Warmup time", description: "Discarded before measurement", min: 0, step: "any" },
+    { name: "lambda", label: "Arrival rate λ", description: "Jobs arriving per unit of simulated time", min: 0, step: "any" },
+    { name: "mu", label: "Service rate μ", description: "Jobs the server finishes per unit of time", min: 0, step: "any" },
+    { name: "sim_time", label: "Simulated time", description: "How long each replication runs", min: 0, step: "any" },
+    { name: "warmup_time", label: "Warm-up", description: "Simulated time discarded before measuring", min: 0, step: "any" },
   ],
   sampling: [
-    { name: "replications", label: "Replications", description: "Independent seeded trials", min: 2, max: 100000, step: "1" },
+    { name: "replications", label: "Replications", description: "Independent runs, each with its own seed", min: 2, max: 100000, step: "1" },
   ],
   advanced: [
-    { name: "tolerance_pct", label: "Theory tolerance (%)", description: "Maximum relative error for PASS", min: 0, step: "any" },
+    { name: "tolerance_pct", label: "Error allowed, %", description: "How far from the formula still counts as a match", min: 0, step: "any" },
   ],
 };
+
+const PRESETS = [
+  { label: "Light", lambda: 0.5, mu: 1, replications: 30, seed: 1001, rho: 0.5 },
+  { label: "Busy", lambda: 0.8, mu: 1, replications: 30, seed: 1002, rho: 0.8 },
+  { label: "Overloaded", lambda: 1.2, mu: 1, replications: 30, seed: 1003, rho: 1.2 },
+] as const;
 
 function NumberField({
   field, value, error, onChange,
@@ -46,6 +53,8 @@ function NumberField({
       <span className="field-label">{field.label}</span>
       <input
         id={id}
+        name={id}
+        autoComplete="off"
         type="number"
         inputMode={field.name === "replications" ? "numeric" : "decimal"}
         min={field.min}
@@ -99,11 +108,14 @@ export function LaunchPage({
   scenario,
   onStarted,
   resubmitRunId = null,
+  query = new URLSearchParams(),
 }: {
   scenario: MockScenario;
   onStarted: (run: RunCreated) => void;
   /** Prefill from this run (same parameters and base seed) on a different coordinator. */
   resubmitRunId?: string | null;
+  /** ?lambda=&mu= from the Live queue, or a Home example's full preset (?preset=). */
+  query?: URLSearchParams;
 }) {
   const api = useMemo(() => createApiClient(scenario), [scenario]);
   const [config, setConfig] = useState<GatewayConfig | null>(null);
@@ -115,6 +127,12 @@ export function LaunchPage({
   const [busyConflict, setBusyConflict] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [resubmitOf, setResubmitOf] = useState<RunRecord | null>(null);
+  const [prefilled, setPrefilled] = useState(false);
+
+  // ?lambda=&mu=[&replications=&seed=] prefills the form: the Live queue sends
+  // its rates, and Home examples send a full preset with a fixed seed so a demo
+  // reproduces exactly. from= says which, for the notice.
+  const prefillKey = ["lambda", "mu", "replications", "seed", "from"].map((k) => query.get(k) ?? "").join("|");
 
   useEffect(() => {
     let active = true;
@@ -133,12 +151,21 @@ export function LaunchPage({
         ...nextConfig.defaults,
         base_seed: nextConfig.defaults.base_seed ?? randomSeed(nextConfig.defaults.replications),
       };
-      setDraft(toDraft(params));
+      const d = toDraft(params);
+      if (!previousRun) {
+        const [lambda, mu, replications, seed] = prefillKey.split("|");
+        if (lambda) d.lambda = lambda;
+        if (mu) d.mu = mu;
+        if (replications) d.replications = replications;
+        if (seed) d.base_seed = seed;
+        setPrefilled(Boolean(lambda || mu || replications || seed));
+      }
+      setDraft(d);
     }).catch((cause: unknown) => {
       if (active) setLoadError(cause instanceof Error ? cause.message : "Unable to load launch settings.");
     });
     return () => { active = false; };
-  }, [api, resubmitRunId]);
+  }, [api, resubmitRunId, prefillKey]);
 
   // Network and partitioned runs are resubmitted as recorded; the M/M/1 form does not apply.
   const recorded = resubmitOf?.params.kind === "network" || resubmitOf?.params.kind === "pdes" ? resubmitOf.params : null;
@@ -150,6 +177,16 @@ export function LaunchPage({
   const setNumber = (name: NumericField, value: string) => {
     setDraft((current) => current ? { ...current, [name]: value } : current);
     setSubmitError(null);
+  };
+
+  const applyPreset = (p: typeof PRESETS[number]) => {
+    setDraft((c) => c ? {
+      ...c,
+      lambda: String(p.lambda),
+      mu: String(p.mu),
+      replications: String(p.replications),
+      base_seed: String(p.seed),
+    } : c);
   };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -180,125 +217,187 @@ export function LaunchPage({
   };
 
   if (loadError) {
-    return <section className="page-content"><Notice kind="error">{loadError}</Notice><a href="#/cluster">Return to Cluster</a></section>;
+    return <section className="page-content"><Notice kind="error"><span>{loadError} <a href="#/cluster">Check the nodes</a>.</span></Notice></section>;
   }
   if (!config || !draft || !params || !validation) {
     return <section className="page-content"><LoadingState>Loading run settings</LoadingState></section>;
   }
 
   const theoretical = validation.theoretical;
-  const coordinatorSection = (
+  const pool = config.peers.map((peer) => ({ id: peer.id, healthy: healthyIds.has(peer.id) }));
+  const coordinatorPicker = (
     <section className="form-section">
-      <div className="form-section-heading"><span className="section-index">01</span><div><h2>Coordinator</h2><p>One node owns this batch's live state.</p></div></div>
-      <label className="field-label" htmlFor="coordinator">Run on</label>
-      <div className="select-wrap"><Server size={16} /><select id="coordinator" value={coordinator} onChange={(event) => setCoordinator(event.target.value)}>
-        {config.peers.map((peer) => <option key={peer.id} value={peer.id} disabled={!healthyIds.has(peer.id)}>{peer.id}{healthyIds.has(peer.id) ? " · healthy" : " · unreachable"}</option>)}
-      </select></div>
-      <p className="field-help">{config.peers.length} configured nodes · {healthyIds.size} currently healthy</p>
+      <h2>Who coordinates</h2>
+      <p className="form-section-note">The node in charge keeps the batch's state and hands replications to every healthy node, itself included. {healthyIds.size} of {config.peers.length} are healthy.</p>
+      <NodePicker name="coordinator" label="Coordinator" pool={pool} value={coordinator} onChange={setCoordinator} />
     </section>
   );
   const submitButton = (disabled: boolean) => (
-    <button className="primary-button" type="submit" disabled={submitting || disabled || !healthyPeer}>
-      {submitting ? <LoaderCircle size={17} className="button-spin" /> : <Play size={16} fill="currentColor" />}
-      {submitting ? "Starting run" : "Start simulation"}
+    <button className="button button--primary button--large button--block" type="submit" disabled={submitting || disabled || !healthyPeer}>
+      {submitting && <LoaderCircle size={17} className="spin" aria-hidden="true" />}
+      {submitting ? "Starting the batch" : "Start the batch"}
     </button>
   );
-  return (
-    <section className="page-content launch-content" aria-labelledby="launch-heading">
-      <PageHeading
-        id="launch-heading"
-        eyebrow="NEW RUN"
-        title="Queue batch"
-        lede="Run a single-server queue many times across your nodes and compare the averages with queueing theory."
-      />
-
-      {resubmitOf && (
-        <Notice kind="info">
-          <RotateCcw size={15} /> Resubmitting {recorded ? "the recorded " : ""}batch {resubmitOf.batch_id} from {resubmitOf.coordinator} with the same {recorded ? "scenario" : "parameters"} and base seed {resubmitOf.params.base_seed}. The same seed reproduces the same statistics.
-        </Notice>
-      )}
-      {submitError && <Notice kind={busyConflict ? "warning" : "error"}>{submitError}</Notice>}
-      {busyConflict && alternatePeer && (
-        <div className="retry-strip">
-          <span><TriangleAlert size={17} /> {alternatePeer.id} is healthy and available.</span>
-          <button type="button" onClick={() => { setCoordinator(alternatePeer.id); setBusyConflict(false); setSubmitError(null); }}>Try {alternatePeer.id}<ArrowRight size={15} /></button>
+  const pageHeading = (
+    <PageHeading
+      id="launch-heading"
+      back={{ href: "#/new", label: "New run" }}
+      title="Queue batch"
+      lede="Run one single-server queue many times across the nodes, then compare the averages with what M/M/1 theory predicts."
+    />
+  );
+  const notices = <>
+    {prefilled && (
+      <Notice kind="info">
+        {query.get("from") === "live"
+          ? <>Carried over from the live queue: λ {draft.lambda}, μ {draft.mu}. Change anything below, or start as it is.</>
+          : <>Example settings, including seed {draft.base_seed}, so this batch reproduces exactly. Change anything below, or start as it is.</>}
+      </Notice>
+    )}
+    {resubmitOf && (
+      <Notice kind="info">
+        Running batch {resubmitOf.batch_id} from {resubmitOf.coordinator} again, with the same {recorded ? "scenario" : "settings"} and seed {resubmitOf.params.base_seed}. The same seed reproduces the same numbers.
+      </Notice>
+    )}
+    {submitError && <Notice kind={busyConflict ? "warning" : "error"}>{submitError}</Notice>}
+    {busyConflict && alternatePeer && (
+      <div className="signal-banner signal-banner--caution">
+        <strong>{coordinator} is already coordinating a batch.</strong>
+        <p>Each node coordinates one batch at a time. {alternatePeer.id} is healthy and free to take this one.</p>
+        <div className="banner-actions">
+          <button type="button" className="button button--primary" onClick={() => { setCoordinator(alternatePeer.id); setBusyConflict(false); setSubmitError(null); }}>Use {alternatePeer.id}</button>
         </div>
-      )}
+      </div>
+    )}
+  </>;
 
-      {recorded ? (
+  if (recorded) {
+    return (
+      <section className="page-content" aria-labelledby="launch-heading">
+        {pageHeading}
+        {notices}
         <form className="launch-form" onSubmit={handleSubmit} noValidate>
-          <div className="form-main">{coordinatorSection}</div>
-          <aside className="run-aside" aria-label="Run summary">
-            <p className="aside-label">{recorded.kind === "pdes" ? "PARTITIONED RUN" : "NETWORK RUN"}</p>
-            {recorded.kind === "pdes"
-              ? <div className="aside-detail"><span>Parts</span><strong>{recorded.parts ?? "--"}</strong></div>
-              : <div className="aside-detail"><span>Replications</span><strong>{recorded.replications}</strong></div>}
-            <div className="aside-detail"><span>Base seed</span><strong>{recorded.base_seed}</strong></div>
+          <div className="form-main">{coordinatorPicker}</div>
+          <aside className="launch-aside" aria-label="Run summary">
+            <div className="board launch-board">
+              <p className="board-title">{recorded.kind === "pdes" ? "Split network run" : "Network batch"}</p>
+              <dl className="board-figures">
+                {recorded.kind === "pdes"
+                  ? <div><dt>Parts</dt><dd>{recorded.parts ?? "--"}</dd></div>
+                  : <div><dt>Copies</dt><dd>{recorded.replications}</dd></div>}
+                <div><dt>Seed</dt><dd>{recorded.base_seed}</dd></div>
+              </dl>
+            </div>
             {submitButton(false)}
           </aside>
         </form>
-      ) : (
+      </section>
+    );
+  }
+
+  const rho = validation.rho;
+  const unstable = rho !== null && rho >= 1;
+  const hasErrors = Object.keys(validation.errors).length > 0;
+  const presetActive = (p: typeof PRESETS[number]) => Number(draft.lambda) === p.lambda && Number(draft.mu) === p.mu;
+  const field = (name: NumericField) => {
+    const fieldConfig = [...fieldsBySection.queue, ...fieldsBySection.sampling, ...fieldsBySection.advanced].find((item) => item.name === name)!;
+    return <NumberField key={name} field={fieldConfig} value={draft[name]} error={validation.errors[name as RunField]} onChange={setNumber} />;
+  };
+
+  return (
+    <section className="page-content" aria-labelledby="launch-heading">
+      {pageHeading}
+      {notices}
       <form className="launch-form" onSubmit={handleSubmit} noValidate>
-        <div className="form-main">
-          {coordinatorSection}
-
+        <div className="form-main route">
           <section className="form-section">
-            <div className="form-section-heading"><span className="section-index">02</span><div><h2>Queue model</h2><p>M/M/1 input rates and simulation horizon.</p></div></div>
-            <div className="form-grid">
-              {fieldsBySection.queue.map((field) => <NumberField
-                key={field.name}
-                field={field}
-                value={draft[field.name]}
-                error={validation.errors[field.name as RunField]}
-                onChange={setNumber}
-              />)}
+            <h2>The queue</h2>
+            <p className="form-section-note">Jobs arrive at random and wait their turn for a single server. Pick a load, or set the two rates yourself.</p>
+            <div className="segmented" role="group" aria-label="Load presets">
+              {PRESETS.map((p) => (
+                <button key={p.label} type="button" aria-pressed={presetActive(p)} onClick={() => applyPreset(p)}>
+                  {p.label}<small>ρ {p.rho.toFixed(1)}</small>
+                </button>
+              ))}
             </div>
+            <div className="form-grid">{field("lambda")}{field("mu")}</div>
           </section>
 
           <section className="form-section">
-            <div className="form-section-heading"><span className="section-index">03</span><div><h2>Sampling</h2><p>Choose how many independent trials to run.</p></div></div>
-            <div className="form-grid">
-              {fieldsBySection.sampling.map((field) => <NumberField
-                key={field.name}
-                field={field}
-                value={draft[field.name]}
-                error={validation.errors[field.name as RunField]}
-                onChange={setNumber}
-              />)}
-            </div>
-            {validation.warnings.map((warning) => <div className="inline-warning" key={warning}><TriangleAlert size={15} />{warning}</div>)}
+            <h2>Each replication</h2>
+            <div className="form-grid">{field("sim_time")}{field("warmup_time")}{field("replications")}</div>
+            {validation.warnings.map((warning) => <p className="inline-warning" key={warning}><Lamp tone="caution" />{warning}</p>)}
           </section>
 
-          <details className="launch-advanced">
-            <summary>Advanced options <span>Tolerance, seed, and serial comparison</span></summary>
-            <div className="launch-advanced-grid">
-              {fieldsBySection.advanced.map((field) => <NumberField
-                key={field.name}
-                field={field}
-                value={draft[field.name]}
-                error={validation.errors[field.name as RunField]}
-                onChange={setNumber}
-              />)}
-              <label className="number-field seed-field" htmlFor="base_seed">
+          {coordinatorPicker}
+
+          <details className="disclosure-block">
+            <summary>More settings <span>Error allowed, seed, and the one-node check</span></summary>
+            <div className="form-grid">
+              {field("tolerance_pct")}
+              <label className="number-field" htmlFor="base_seed">
                 <span className="field-label">Base seed</span>
-                <div className="seed-input"><input id="base_seed" type="number" inputMode="numeric" min={0} step={1} value={draft.base_seed} aria-invalid={Boolean(validation.errors.base_seed)} aria-describedby={validation.errors.base_seed ? "base_seed-error" : "base_seed-help"} onChange={(event) => setNumber("base_seed", event.target.value)} /><button type="button" className="seed-button" title="Generate a random seed" aria-label="Generate a random seed" onClick={() => setNumber("base_seed", String(randomSeed(params.replications)))}><Dices size={16} /></button></div>
-                <span className="field-help" id={validation.errors.base_seed ? "base_seed-error" : "base_seed-help"}>{validation.errors.base_seed ?? "Same seed and parameters reproduce this batch."}</span>
+                <span className="seed-input">
+                  <input id="base_seed" type="number" inputMode="numeric" min={0} step={1} value={draft.base_seed} aria-invalid={Boolean(validation.errors.base_seed)} aria-describedby="base_seed-help" onChange={(event) => setNumber("base_seed", event.target.value)} />
+                  <button type="button" className="icon-button" title="Pick a random seed" aria-label="Pick a random seed" onClick={() => setNumber("base_seed", String(randomSeed(params.replications)))}><Dices size={16} aria-hidden="true" /></button>
+                </span>
+                <span className="field-help" id="base_seed-help">{validation.errors.base_seed ?? "Replication k uses this seed plus k."}</span>
               </label>
             </div>
-            <label className="toggle-row"><input type="checkbox" checked={draft.serial_baseline} onChange={(event) => setDraft({ ...draft, serial_baseline: event.target.checked })} /><span className="toggle-copy"><strong>Run serial baseline</strong><small>Repeat the same seeds on the coordinator to measure speedup.</small></span></label>
+            <label className="check-row">
+              <input type="checkbox" checked={draft.serial_baseline} onChange={(event) => setDraft({ ...draft, serial_baseline: event.target.checked })} />
+              <span><strong>Also run every seed on the coordinator alone</strong><small>Checks the results match replication for replication, and measures the speedup.</small></span>
+            </label>
           </details>
         </div>
 
-        <aside className="run-aside" aria-label="Run summary">
-          <p className="aside-label">QUEUE SNAPSHOT</p>
-          <div className="rho-value"><span>Capacity in use (ρ)</span><strong className={validation.rho !== null && validation.rho >= 1 ? "rho-unstable" : ""}>{validation.rho === null ? "--" : validation.rho.toFixed(3)}</strong></div>
-          {theoretical ? <div className="theory-values"><div><span>Expected time in system · W</span><strong>{theoretical.W.toFixed(3)}</strong></div><div><span>Expected items in system · L</span><strong>{theoretical.L.toFixed(3)}</strong></div></div> : <p className="aside-note">No stable M/M/1 steady state for these rates. Submission is blocked.</p>}
-          <div className="aside-divider" />
-          {submitButton(Object.keys(validation.errors).length > 0)}
-          <p className="submit-note">The coordinator retains live batch state. If it is lost, resubmit with the same seed.</p>
+        <aside className="launch-aside" aria-label="What theory predicts">
+          <div className="board launch-board">
+            <p className="board-title">What theory predicts</p>
+            <RhoGauge rho={rho} />
+            {theoretical ? (
+              <dl className="board-figures">
+                <div><dt>Time in system, W</dt><dd>{theoretical.W.toFixed(3)}</dd></div>
+                <div><dt>Number in system, L</dt><dd>{theoretical.L.toFixed(3)}</dd></div>
+              </dl>
+            ) : (
+              <p className="board-warning"><Lamp tone="danger" />{unstable ? "With arrivals as fast as service or faster, the queue grows forever and has no average to check. Lower λ or raise μ." : "Enter both rates to see the prediction."}</p>
+            )}
+            <p className="board-foot">Seeds start at <SeedPlate seed={draft.base_seed} label="" /></p>
+          </div>
+          {submitButton(hasErrors)}
+          <p className="aside-note">If the coordinator goes down mid-batch, start it again with the same seed on another node; the results will be identical.</p>
+          {theoretical && <a className="text-link" href={`#/sandbox/queue?lambda=${encodeURIComponent(draft.lambda)}&mu=${encodeURIComponent(draft.mu)}`}>Watch one copy of this queue live</a>}
         </aside>
       </form>
-      )}
     </section>
+  );
+}
+
+/** Load as a needle on a track from idle to overloaded; past 1.0 the queue has no steady state. */
+function RhoGauge({ rho }: { rho: number | null }) {
+  const max = 1.5;
+  const at = rho === null ? 0 : Math.max(0, Math.min(max, rho));
+  const x = (value: number) => 12 + (value / max) * 276;
+  const unstable = rho !== null && rho >= 1;
+  return (
+    <figure className="rho-gauge">
+      <figcaption>
+        <span>Load ρ = λ / μ</span>
+        <strong className={unstable ? "is-bad" : ""}>{rho === null ? "--" : `${(rho * 100).toFixed(0)}%`}</strong>
+      </figcaption>
+      <svg viewBox="0 0 300 46" role="img" aria-label={rho === null ? "Load unknown" : `Load ${(rho * 100).toFixed(0)} percent${unstable ? ", unstable" : ""}`}>
+        <line className="rho-track" x1={x(0)} x2={x(1)} y1={18} y2={18} />
+        <line className="rho-track rho-track--unstable" x1={x(1)} x2={x(max)} y1={18} y2={18} />
+        {rho !== null && <line className={`rho-fill${unstable ? " is-bad" : ""}`} x1={x(0)} x2={x(at)} y1={18} y2={18} />}
+        {[0, 0.5, 1, 1.5].map((tick) => (
+          <g key={tick}>
+            <line className="rho-tick" x1={x(tick)} x2={x(tick)} y1={26} y2={31} />
+            <text className="rho-label" x={x(tick)} y={43} textAnchor="middle">{tick === 1 ? "1.0 full" : tick.toFixed(1)}</text>
+          </g>
+        ))}
+        {rho !== null && <circle className={`rho-needle${unstable ? " is-bad" : ""}`} cx={x(at)} cy={18} r={7} />}
+      </svg>
+    </figure>
   );
 }

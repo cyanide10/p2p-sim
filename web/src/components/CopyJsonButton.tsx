@@ -18,7 +18,7 @@ export function CopyJsonButton({
     window.setTimeout(() => setCopied("idle"), 2000);
   };
   return (
-    <button className={`ghost-button${className ? ` ${className}` : ""}`} type="button" onClick={() => void copy()} aria-live="polite">
+    <button className={`button button--quiet${className ? ` ${className}` : ""}`} type="button" onClick={() => void copy()} aria-live="polite">
       {copied === "copied" ? <Check size={15} /> : <Copy size={15} />}
       {copied === "copied" ? "Copied" : copied === "failed" ? "Copy failed" : label}
     </button>

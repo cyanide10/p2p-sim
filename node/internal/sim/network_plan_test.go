@@ -40,3 +40,24 @@ func TestNetworkPlanReturnsScenarioErrors(t *testing.T) {
 		t.Fatalf("err = %v; want ScenarioError", err)
 	}
 }
+
+// Attack campaigns merge into one metrics line far larger than a stream
+// event; the merger must not cut it off at the 1 MiB stream-line bound.
+func TestNetworkMergeReadsMetricsLargerThanAStreamLine(t *testing.T) {
+	network := &Network{
+		Python: "python3",
+		Script: "netsim.py",
+		Command: func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+			// One JSON line of about 3 MiB: {"pad":"xxx…"}
+			return exec.CommandContext(ctx, "sh", "-c",
+				`cat >/dev/null; printf '{"pad":"'; head -c 3145728 /dev/zero | tr '\0' x; printf '"}\n'`)
+		},
+	}
+	metrics, err := network.Merge(context.Background(), []byte(`{}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(metrics) < 3<<20 {
+		t.Fatalf("metrics length = %d; want the whole 3 MiB line", len(metrics))
+	}
+}

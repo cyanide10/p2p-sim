@@ -1,19 +1,21 @@
-import { Activity, ChevronDown, CircleHelp, CircleX, Clock3, House, ListChecks, Network, Plus, RefreshCw, Server } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Projector } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { createApiClient } from "./api/client";
-import { MOCK_SCENARIOS, type ClusterSnapshot, type GatewayConfig, type MockScenario, type RunCreated } from "./api/types";
-import { NodeResources } from "./components/NodeResources";
+import { MOCK_SCENARIOS, type MockScenario, type RunCreated } from "./api/types";
 import { PageErrorBoundary } from "./components/PageErrorBoundary";
-import { EmptyState, LoadingState, Notice, PageHeading, SectionTitle, StatStrip } from "./components/PagePrimitives";
-import { parseHash } from "./lib/format";
+import { EmptyState, LoadingState } from "./components/PagePrimitives";
+import { Lamp } from "./components/Signals";
 import { CONNECTION_LABEL, nextConnection, type ConnectionState } from "./lib/connection";
+import { parseHash } from "./lib/format";
 import { startPolling } from "./lib/poll";
-import { navSection, redirectFor, runHref } from "./lib/routes";
-import { poolUsage, pushHistory, type CpuSeries } from "./lib/resources";
+import { navSection, redirectFor, runHref, type NavSection } from "./lib/routes";
 import { AttackPage } from "./pages/AttackPage";
-import { LaunchPage } from "./pages/LaunchPage";
+import { ComparePage } from "./pages/ComparePage";
+import { HelpPage } from "./pages/HelpPage";
 import { HomePage, NewRunPage } from "./pages/HomePage";
+import { LaunchPage } from "./pages/LaunchPage";
 import { NetworkPage } from "./pages/NetworkPage";
+import { NodesPage } from "./pages/NodesPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
 import { RunsPage } from "./pages/RunsPage";
 import { TrafficPage } from "./pages/TrafficPage";
@@ -25,204 +27,23 @@ const subscribeToHash = (callback: () => void) => {
 
 const getCurrentHash = () => window.location.hash || "#/";
 
-function ClusterPage({
-  scenario,
-  mockEnabled,
-}: {
-  scenario: MockScenario;
-  mockEnabled: boolean;
-}) {
-  const [snapshot, setSnapshot] = useState<ClusterSnapshot | null>(null);
-  const [config, setConfig] = useState<GatewayConfig | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshKey, setRefreshKey] = useState(0);
-  const [manualState, setManualState] = useState<"idle" | "checking" | "done">("idle");
-  const [matrixOpen, setMatrixOpen] = useState(false);
-  const manualRefresh = useRef(false);
-  // Recent CPU readings per node, for the sparklines. Browser-only; lost on reload.
-  const [cpuHistory, setCpuHistory] = useState<Record<string, CpuSeries>>({});
-  const client = useMemo(() => createApiClient(scenario), [scenario]);
-  // A different (mock) scenario is a different pool: start the lines afresh.
-  useEffect(() => setCpuHistory({}), [client]);
+const NAV: Array<{ section: NavSection; href: string; label: string }> = [
+  { section: "home", href: "#/", label: "Overview" },
+  { section: "new", href: "#/new", label: "New run" },
+  { section: "runs", href: "#/runs", label: "Runs" },
+  { section: "cluster", href: "#/cluster", label: "Nodes" },
+  { section: "help", href: "#/help", label: "Guide" },
+];
 
-  useEffect(() => {
-    let active = true;
-    const refresh = async () => {
-      const manual = manualRefresh.current;
-      try {
-        const [nextConfig, nextSnapshot] = await Promise.all([
-          client.getConfig(),
-          client.getCluster(),
-        ]);
-        if (!active) return;
-        setConfig(nextConfig);
-        setSnapshot(nextSnapshot);
-        setCpuHistory((history) => pushHistory(history, nextSnapshot.nodes));
-        setError(null);
-        if (manual) {
-          manualRefresh.current = false;
-          setManualState("done");
-        }
-      } catch (cause) {
-        if (active) setError(cause instanceof Error ? cause.message : "Unable to load cluster data.");
-        if (manual) {
-          manualRefresh.current = false;
-          setManualState("idle");
-        }
-      } finally {
-        if (active) setLoading(false);
-      }
-    };
-    const stop = startPolling(refresh, 3000);
-    return () => {
-      active = false;
-      stop();
-    };
-  }, [client, refreshKey]);
-
-  // "Just checked" is a short-lived acknowledgement of the manual refresh;
-  // the label returns to the 3 sec auto-poll wording afterwards.
-  useEffect(() => {
-    if (manualState !== "done") return;
-    const timer = window.setTimeout(() => setManualState("idle"), 4000);
-    return () => window.clearTimeout(timer);
-  }, [manualState]);
-
-  const nodes = snapshot?.nodes ?? [];
-  const disagreement = nodes.some((observer) =>
-    nodes.some((observed) => {
-      const seen = observer.peers_seen[observed.id];
-      return seen !== null && seen !== undefined && seen !== observed.healthy;
-    }),
-  );
-  const lastUpdated = snapshot ? new Date(snapshot.updated_at).toLocaleTimeString() : "--";
-  const healthyCount = nodes.filter((node) => node.healthy).length;
-  const pool = poolUsage(nodes);
-
-  // A disagreement is the one case where the matrix should not stay hidden:
-  // it is the authoritative view of who sees whom differently.
-  useEffect(() => {
-    if (disagreement) setMatrixOpen(true);
-  }, [disagreement]);
-
+/** Three equal stations on a ring: the pool, with no permanent coordinator. */
+function BrandMark() {
   return (
-    <section className="page-content" aria-labelledby="cluster-heading">
-      <PageHeading
-        id="cluster-heading"
-        eyebrow="POOL OVERVIEW"
-        title="Cluster"
-        lede="Live health and membership as observed across the node pool."
-        actions={<>
-          {mockEnabled && import.meta.env.DEV && (
-            <label className="scenario-control">
-              <span>Scenario</span>
-              <select value={scenario} onChange={(event) => window.dispatchEvent(new CustomEvent("mock-scenario", { detail: event.target.value }))}>
-                {MOCK_SCENARIOS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-              </select>
-            </label>
-          )}
-          <button
-            className="icon-button"
-            type="button"
-            title="Refresh cluster"
-            aria-label="Refresh cluster"
-            onClick={() => {
-              manualRefresh.current = true;
-              setManualState("checking");
-              setRefreshKey((value) => value + 1);
-            }}
-          >
-            <RefreshCw size={17} />
-          </button>
-        </>}
-      />
-
-      {error && <Notice kind="error">{error}</Notice>}
-      {disagreement && <Notice kind="warning">Nodes disagree about each other&rsquo;s health — possible partition.</Notice>}
-
-      <StatStrip
-        variant="summary"
-        live
-        items={[
-          { label: "Healthy", value: healthyCount, small: ` / ${nodes.length}` },
-          ...(pool.reporting > 0 ? [
-            { label: "Slots busy", value: pool.slotsInUse, small: ` / ${pool.slotsTotal}` },
-            ...(pool.cpuPercent !== null ? [{ label: "Pool CPU", value: `${pool.cpuPercent.toFixed(0)}%`, small: ` · ${pool.coresUsed.toFixed(1)} of ${Math.round(pool.cores)} cores` }] : []),
-          ] : []),
-          { label: "Last updated", value: <><Clock3 size={15} />{lastUpdated}</>, valueClassName: "time-value" },
-        ]}
-        extra={
-          <span className={`refresh-state ${loading || manualState === "checking" ? "is-loading" : ""} ${manualState === "done" ? "is-checked" : ""}`}>
-            <i />
-            {manualState === "checking" ? "Checking now" : manualState === "done" ? "Just checked" : loading ? "Connecting" : "Auto refresh · 3 sec"}
-          </span>
-        }
-      />
-
-      {loading && !snapshot ? (
-        <LoadingState>Connecting to cluster</LoadingState>
-      ) : !snapshot ? (
-        <EmptyState icon={<Network size={22} />} title="Cluster data unavailable"><span>Check the gateway connection and try again.</span></EmptyState>
-      ) : (
-        <>
-          <SectionTitle title="Nodes" note={`${config?.peers.length ?? nodes.length} configured`} />
-          <div className="node-grid">
-            {nodes.map((node) => (
-              <article className={`node-row ${node.healthy ? "" : "node-row-down"}`} key={node.id}>
-                <div className="node-identity">
-                  <span className={`health-dot ${node.healthy ? "healthy" : "unhealthy"}`} aria-hidden="true" />
-                  <div><strong>{node.id}</strong><span>{node.url}</span></div>
-                </div>
-                {/* Each node reports its own health, so only a mismatched identity is worth showing. */}
-                <div className="node-observer">{node.observer_id && node.observer_id !== node.id ? <span className="muted" title="This address answered with a different node ID; check peers.yaml">Answers as {node.observer_id}</span> : null}</div>
-                <div className="node-latency">{node.latency_ms === null ? "--" : `${node.latency_ms} ms`}</div>
-                <div className={`health-label ${node.healthy ? "text-healthy" : "text-unhealthy"}`}>
-                  {node.healthy ? <Activity size={15} /> : <CircleX size={15} />}
-                  {node.healthy ? "Healthy" : "Unreachable"}
-                </div>
-                {node.healthy && node.resources && <NodeResources usage={node.resources} cpuHistory={cpuHistory[node.id]?.values ?? []} />}
-                {node.error && <div className="node-error"><CircleHelp size={14} />{node.error}</div>}
-              </article>
-            ))}
-          </div>
-
-          <SectionTitle
-            className="matrix-title"
-            title="Who sees whom"
-            note={<p>Rows are observers; columns are the observed nodes.</p>}
-            action={
-              <button
-                className="disclosure-toggle"
-                type="button"
-                aria-expanded={matrixOpen}
-                aria-controls="peer-health-matrix"
-                onClick={() => setMatrixOpen((open) => !open)}
-              >
-                {matrixOpen ? "Hide matrix" : "Show matrix"}
-                <ChevronDown size={14} className={matrixOpen ? "is-open" : ""} />
-              </button>
-            }
-          />
-          <div className="matrix-frame" id="peer-health-matrix" hidden={!matrixOpen}>
-            <table className="peer-matrix">
-              <caption className="sr-only">Peer health observations by node</caption>
-              <thead><tr><th scope="col">Observer</th>{nodes.map((node) => <th scope="col" key={node.id}>{node.id}</th>)}</tr></thead>
-              <tbody>{nodes.map((observer) => (
-                <tr key={observer.id}>
-                  <th scope="row">{observer.id}</th>
-                  {nodes.map((observed) => {
-                    const seen = observer.peers_seen[observed.id];
-                    const state = seen === true ? "up" : seen === false ? "down" : "unknown";
-                    return <td key={observed.id}><span className={`matrix-state ${state}`}><i />{state === "up" ? "Up" : state === "down" ? "Down" : "Unknown"}</span></td>;
-                  })}
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-        </>
-      )}
-    </section>
+    <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <circle cx="16" cy="16" r="11" className="brand-ring" />
+      <circle cx="16" cy="5" r="4.2" className="brand-node" />
+      <circle cx="25.5" cy="21.5" r="4.2" className="brand-node" />
+      <circle cx="6.5" cy="21.5" r="4.2" className="brand-node" />
+    </svg>
   );
 }
 
@@ -232,7 +53,17 @@ function App() {
   const [scenario, setScenario] = useState<MockScenario>("happy-path");
   const [connection, setConnection] = useState<ConnectionState>("connecting");
 
-  // The sidebar's connection line reflects real health checks, not the build mode.
+  // Projector mode enlarges type and chart strokes. Remembered per browser;
+  // storage can be unavailable (private mode), so every access is guarded.
+  const [presentation, setPresentation] = useState(() => {
+    try { return localStorage.getItem("p2p-presentation") === "1"; } catch { return false; }
+  });
+  useEffect(() => {
+    document.documentElement.classList.toggle("presentation", presentation);
+    try { localStorage.setItem("p2p-presentation", presentation ? "1" : "0"); } catch { /* not persisted */ }
+  }, [presentation]);
+
+  // The connection lamp reflects real health checks, not the build mode.
   useEffect(() => {
     if (mockEnabled) return;
     const client = createApiClient("happy-path");
@@ -268,7 +99,7 @@ function App() {
     if (redirect) window.location.replace(redirect);
   }, [redirect]);
 
-  // "2 running" in the top bar answers "is my run still going?" from any page.
+  // "2 running" answers "is my run still going?" from any page.
   const [runningCount, setRunningCount] = useState(0);
   useEffect(() => {
     const client = createApiClient(scenario);
@@ -282,45 +113,60 @@ function App() {
     }, 5000);
   }, [scenario]);
 
+  // The tab title follows the page, so several open tabs stay tellable apart.
+  useEffect(() => {
+    const names: Record<string, string> = { home: "Overview", new: "New run", runs: "Runs", cluster: "Nodes", help: "Guide" };
+    document.title = `${section ? names[section] : "p2p-sim"} · p2p-sim`;
+  }, [section]);
+
   const handleRunStarted = (run: RunCreated) => {
     window.location.hash = runHref(run.run_id, "live");
   };
 
+  const connectionTone = mockEnabled ? "clear" : connection === "connected" ? "clear" : connection === "unreachable" ? "danger" : "caution";
+
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <a className="brand" href="#/" aria-label="p2p-sim home"><span className="brand-mark"><Network size={19} /></span><span>p2p<span className="brand-dot">.</span>sim</span></a>
-        <nav className="primary-nav" aria-label="Primary navigation">
-          <a className={section === "home" ? "active" : ""} aria-current={section === "home" ? "page" : undefined} href="#/"><House size={17} /><span>Home</span></a>
-          <a className={section === "new" ? "active" : ""} aria-current={section === "new" ? "page" : undefined} href="#/new"><Plus size={17} /><span>New run</span></a>
-          <a className={section === "runs" ? "active" : ""} aria-current={section === "runs" ? "page" : undefined} href="#/runs"><ListChecks size={17} /><span>Runs</span></a>
-          <a className={section === "cluster" ? "active" : ""} aria-current={section === "cluster" ? "page" : undefined} href="#/cluster"><Server size={17} /><span>Cluster</span></a>
+      <a className="skip-link" href="#main">Skip to content</a>
+      <header className="topbar">
+        <a className="brand" href="#/" aria-label="p2p-sim overview"><BrandMark /><span translate="no">p2p-sim</span></a>
+        <nav className="primary-nav" aria-label="Primary">
+          {NAV.map((item) => (
+            <a key={item.section} href={item.href} className={section === item.section ? "is-active" : ""}
+              aria-current={section === item.section ? "page" : undefined}>{item.label}</a>
+          ))}
         </nav>
-        <div className="sidebar-footer" role="status">
-          <span className={`connection-indicator is-${mockEnabled ? "connected" : connection}`} aria-hidden="true" />
-          {mockEnabled ? "Mock environment" : CONNECTION_LABEL[connection]}
-          {mockEnabled && <span className="version-tag">DEV</span>}
+        <div className="topbar-status">
+          {runningCount > 0 && (
+            <a className="running-link" href="#/runs?state=running">
+              <Lamp tone="active" pulse />{runningCount} running
+            </a>
+          )}
+          <span className="connection" role="status">
+            <Lamp tone={connectionTone} />
+            {mockEnabled ? "Mock data" : CONNECTION_LABEL[connection]}
+          </span>
+          <button className={`projector-toggle${presentation ? " is-on" : ""}`} type="button" aria-pressed={presentation}
+            onClick={() => setPresentation((on) => !on)} title="Larger text and heavier chart lines for a projector">
+            <Projector size={16} aria-hidden="true" /><span>Projector</span>
+          </button>
         </div>
-      </aside>
-      <main className="main-area">
-        <header className="topbar">
-          <span>Distributed simulation on a pool of nodes</span>
-          {runningCount > 0
-            ? <a className="running-chip" href="#/runs?state=running"><span className="running-dot" aria-hidden="true" />{runningCount} running</a>
-            : <span className="topbar-right">{mockEnabled ? "LOCAL PREVIEW" : "Idle"}</span>}
-        </header>
+      </header>
+      <main className="main-area" id="main" tabIndex={-1}>
         <PageErrorBoundary key={`${activeRoute}/${routeId ?? ""}`}>
-        {redirect ? <section className="page-content"><LoadingState>Opening</LoadingState></section>
-          : activeRoute === "home" ? <HomePage scenario={scenario} />
-          : activeRoute === "new" && !routeId ? <NewRunPage />
-          : activeRoute === "new" && routeId === "queue" ? <LaunchPage key={query.get("resubmit") ?? "new"} scenario={scenario} onStarted={handleRunStarted} resubmitRunId={query.get("resubmit")} />
-          : activeRoute === "new" && routeId === "network" ? <NetworkPage scenario={scenario} focus={query.get("focus")} />
-          : activeRoute === "new" && routeId === "attack" ? <AttackPage scenario={scenario} />
-          : activeRoute === "sandbox" && routeId === "queue" ? <TrafficPage scenario={scenario} mockEnabled={mockEnabled} />
-          : activeRoute === "runs" && !routeId ? <RunsPage scenario={scenario} filterState={query.get("state")} />
-          : activeRoute === "runs" && routeId ? <RunDetailPage runId={routeId} tab={query.get("tab") === "live" ? "live" : query.get("tab") === "results" ? "results" : null} scenario={scenario} mockEnabled={mockEnabled} />
-          : activeRoute === "cluster" ? <ClusterPage scenario={scenario} mockEnabled={mockEnabled} />
-          : <section className="page-content"><EmptyState icon={<CircleHelp size={22} />} title="There is no page at this address"><span>It may be from an older version of the app.</span><a href="#/">Go to Home</a><a href="#/runs">See all runs</a></EmptyState></section>}
+          {redirect ? <section className="page-content"><LoadingState>Opening</LoadingState></section>
+            : activeRoute === "home" ? <HomePage scenario={scenario} />
+            : activeRoute === "new" && !routeId ? <NewRunPage />
+            : activeRoute === "new" && routeId === "queue" ? <LaunchPage key={query.toString() || "new"} scenario={scenario} onStarted={handleRunStarted} resubmitRunId={query.get("resubmit")} query={query} />
+            : activeRoute === "new" && routeId === "network" ? <NetworkPage key={query.toString()} scenario={scenario} focus={query.get("focus")} sample={query.get("sample")} initialSeed={query.get("seed")} />
+            : activeRoute === "new" && routeId === "attack" ? <AttackPage scenario={scenario} />
+            : activeRoute === "sandbox" && routeId === "queue" ? <TrafficPage key={query.toString()} scenario={scenario} mockEnabled={mockEnabled} query={query} />
+            : activeRoute === "runs" && !routeId ? <RunsPage scenario={scenario} filterState={query.get("state")} />
+            : activeRoute === "runs" && routeId ? <RunDetailPage runId={routeId} tab={query.get("tab") === "live" ? "live" : query.get("tab") === "results" ? "results" : null} scenario={scenario} mockEnabled={mockEnabled} />
+            : activeRoute === "cluster" ? <NodesPage scenario={scenario} mockEnabled={mockEnabled} />
+            : activeRoute === "help" ? <HelpPage />
+            : activeRoute === "compare" ? <ComparePage scenario={scenario} ids={query.get("ids")?.split(",").filter(Boolean) ?? []} />
+            : <section className="page-content"><EmptyState title="There is no page at this address"><span>It may be from an older version of the app.</span><a href="#/">Go to the overview</a><a href="#/runs">See all runs</a></EmptyState></section>}
         </PageErrorBoundary>
       </main>
     </div>

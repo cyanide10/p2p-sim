@@ -63,7 +63,7 @@ func (n *Network) Validate(ctx context.Context, scenario []byte) (Summary, error
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var out []byte
-	err := pipeLines(ctx, ctx, 15*time.Second, n.command(ctx, "--validate"), scenario, func(line []byte) error {
+	err := pipeLines(ctx, ctx, 15*time.Second, n.command(ctx, "--validate"), scenario, maxStreamLine, func(line []byte) error {
 		out = append([]byte(nil), line...)
 		return nil
 	})
@@ -90,7 +90,7 @@ func (n *Network) Plan(ctx context.Context, scenario []byte, parts int) (Partiti
 	defer cancel()
 	var out []byte
 	args := []string{"--plan", "--parts", strconv.Itoa(parts)}
-	err := pipeLines(ctx, ctx, 15*time.Second, n.command(ctx, args...), scenario, func(line []byte) error {
+	err := pipeLines(ctx, ctx, 15*time.Second, n.command(ctx, args...), scenario, maxStreamLine, func(line []byte) error {
 		out = append([]byte(nil), line...)
 		return nil
 	})
@@ -124,7 +124,7 @@ func (n *Network) Merge(ctx context.Context, scenario []byte, states []json.RawM
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	var out []byte
-	err = pipeLines(ctx, ctx, 30*time.Second, n.command(ctx, "--merge"), input, func(line []byte) error {
+	err = pipeLines(ctx, ctx, 30*time.Second, n.command(ctx, "--merge"), input, maxMergeLine, func(line []byte) error {
 		out = append([]byte(nil), line...)
 		return nil
 	})
@@ -160,7 +160,7 @@ func (n *Network) Stream(ctx context.Context, scenario []byte, seed int64, speed
 	defer cancel()
 	args := []string{"--stream", "--seed", strconv.FormatInt(seed, 10), "--speed", strconv.FormatFloat(speed, 'g', -1, 64),
 		"--start", strconv.FormatFloat(start, 'g', -1, 64)}
-	return pipeLines(parent, ctx, limit, n.command(ctx, args...), scenario, onLine)
+	return pipeLines(parent, ctx, limit, n.command(ctx, args...), scenario, maxStreamLine, onLine)
 }
 
 // CheckStreamLength rejects playback that would run longer than

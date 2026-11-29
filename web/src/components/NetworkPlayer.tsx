@@ -1,10 +1,11 @@
-import { Pause, Play, RotateCcw, TriangleAlert } from "lucide-react";
+import { Pause, Play, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
 import { applyNetEvents, flowSlot, initialLive, playbackSpeeds, toWire, type NetLiveState, type NetStreamEvent, type Scenario } from "../lib/network";
 import { Notice } from "./PagePrimitives";
 import { StateBadge, type BadgeTone } from "./RunBits";
 import { TopologyCanvas } from "./TopologyCanvas";
+import { prefersReducedMotion, REDUCED_MOTION_STEP_MS } from "../lib/motion";
 
 type Status = "idle" | "connecting" | "playing" | "paused" | "finished" | "error";
 
@@ -77,8 +78,10 @@ export function NetworkPlayer({ api, scenario, copies, autoPlay = false, default
     setStatus("paused");
   };
 
+  // Reduced motion: never start on its own, and step packets instead of gliding them.
+  const [reducedMotion] = useState(prefersReducedMotion);
   useEffect(() => {
-    if (autoPlay && node && !started.current) {
+    if (autoPlay && !reducedMotion && node && !started.current) {
       started.current = true;
       play(0);
     }
@@ -90,11 +93,15 @@ export function NetworkPlayer({ api, scenario, copies, autoPlay = false, default
   useEffect(() => {
     if (status !== "playing" && status !== "connecting") return;
     let raf = 0;
+    let shown = 0;
     const tick = () => {
       const events = buffer.current.splice(0);
       const t = performance.now();
       setLive((s) => applyNetEvents(s, events, t));
-      setNow(t);
+      if (!reducedMotion || t - shown >= REDUCED_MOTION_STEP_MS) {
+        shown = t;
+        setNow(t);
+      }
       for (const e of events) {
         if (e.type === "error") setStatus("error");
         else if (e.type === "done") setStatus("finished");
@@ -104,7 +111,7 @@ export function NetworkPlayer({ api, scenario, copies, autoPlay = false, default
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [status]);
+  }, [status, reducedMotion]);
 
   const running = status === "playing" || status === "connecting";
   const shownT = scrub ?? live.clock;
@@ -117,69 +124,73 @@ export function NetworkPlayer({ api, scenario, copies, autoPlay = false, default
 
   return (
     <div className="player">
-      <div className="player-bar">
+      {reducedMotion && <p className="net-help">Your system asks for reduced motion, so the player waits for Play and moves packets in one-second steps.</p>}
+      <div className="transport">
         {leading}
         {running
-          ? <button type="button" className="primary-button player-btn" onClick={pause}><Pause size={14} fill="currentColor" />Pause</button>
+          ? <button type="button" className="button button--primary transport-play" onClick={pause}><Pause size={14} fill="currentColor" aria-hidden="true" />Pause</button>
           : status === "finished"
-            ? <button type="button" className="primary-button player-btn" onClick={() => play(0)}><RotateCcw size={14} />Replay</button>
-            : <button type="button" className="primary-button player-btn" disabled={!node} onClick={() => play(status === "paused" ? live.clock : 0)}><Play size={14} fill="currentColor" />{status === "paused" ? "Resume" : "Play"}</button>}
-        <StateBadge className="player-status" label={status === "connecting" && live.clock > 0 ? "Seeking" : statusText[status]} tone={statusTone[status]} busy={status === "connecting"} />
-        <label className="player-slider">
+            ? <button type="button" className="button button--primary transport-play" onClick={() => play(0)}><RotateCcw size={14} aria-hidden="true" />Replay</button>
+            : <button type="button" className="button button--primary transport-play" disabled={!node} onClick={() => play(status === "paused" ? live.clock : 0)}><Play size={14} fill="currentColor" aria-hidden="true" />{status === "paused" ? "Resume" : "Play"}</button>}
+        <StateBadge label={status === "connecting" && live.clock > 0 ? "Seeking" : statusText[status]} tone={statusTone[status]} busy={status === "connecting"} />
+        <label className="transport-scrub">
           <span className="sr-only">Simulated time</span>
           <input type="range" min={0} max={duration} step={duration / 1000} value={shownT}
             onChange={(e) => setScrub(Number(e.target.value))} onPointerUp={commitScrub} onKeyUp={commitScrub} onBlur={commitScrub} />
         </label>
-        <strong className="player-time">t = {shownT.toFixed(1)} / {duration} s</strong>
-        <label className="net-field player-field"><span>Speed</span>
+        <span className="transport-time"><strong>{shownT.toFixed(1)}</strong> of {duration} s</span>
+        <label className="inline-select"><span>Speed</span>
           <select value={speed} onChange={(e) => { const v = Number(e.target.value); setSpeed(v); if (running) play(live.clock, { speed: v }); }}>
             {speeds.map((v) => <option key={v} value={v}>{v}×</option>)}
           </select></label>
-        {copies.length > 1 && <label className="net-field player-field"><span>Copy</span>
+        {copies.length > 1 && <label className="inline-select"><span>Copy</span>
           <select value={copy} onChange={(e) => { const i = Number(e.target.value); setCopy(i); if (running || status === "finished" || status === "paused") play(0, { seed: copies[i].seed }); }}>
             {copies.map((c, i) => <option key={c.seed} value={i}>{c.label}</option>)}
           </select></label>}
-        <label className="net-field player-field"><span>Computed on</span>
+        <label className="inline-select"><span>On</span>
           <select value={node} onChange={(e) => { setNode(e.target.value); if (running) play(live.clock, { node: e.target.value }); }}>
-            {pool.map((n) => <option key={n.id} value={n.id} disabled={!n.healthy}>{n.id}{n.healthy ? "" : " · down"}</option>)}
+            {pool.map((n) => <option key={n.id} value={n.id} disabled={!n.healthy}>{n.id}{n.healthy ? "" : " (down)"}</option>)}
           </select></label>
       </div>
-      {live.error && <Notice kind="error"><TriangleAlert size={15} />{live.error}</Notice>}
+      {live.error && <Notice kind="error">{live.error}</Notice>}
 
       <div className="player-layout">
-        <div className="net-canvas player-canvas">
+        <div className="board net-board player-board">
           <TopologyCanvas scenario={scenario} mode="live" live={live} now={now} flowIndex={flowIndex} />
-          {status === "idle" && <button type="button" className="player-overlay" onClick={() => play(0)} disabled={!node}><Play size={28} fill="currentColor" /><span>Play {copies.length > 1 ? copies[copy].label.toLowerCase() : "the traffic"}</span></button>}
+          {status === "idle" && <button type="button" className="player-overlay" onClick={() => play(0)} disabled={!node}>
+            <span className="player-overlay-disc"><Play size={26} fill="currentColor" aria-hidden="true" /></span>
+            <span>Play {copies.length > 1 ? copies[copy].label.toLowerCase() : "the traffic"}</span>
+          </button>}
         </div>
-        <aside className="net-side">
-          <section className="net-panel">
-            <h2>Flows</h2>
+        <aside className="player-rail">
+          <section>
+            <h3>Flows</h3>
             <div className="table-scroll">
-              <table className="net-table">
-                <thead><tr><th scope="col">Flow</th><th scope="col">Sent</th><th scope="col">Delivered</th><th scope="col">Dropped</th><th scope="col">Delay</th></tr></thead>
+              <table className="data-table data-table--compact">
+                <thead><tr><th scope="col">Flow</th><th scope="col" className="num">Sent</th><th scope="col" className="num">Delivered</th><th scope="col" className="num">Dropped</th><th scope="col" className="num">Delay</th></tr></thead>
                 <tbody>{scenario.flows.map((f, i) => {
-                  const s = live.flows[f.id];
+                  const st = live.flows[f.id];
                   const noRoute = live.routes[f.id]?.length === 0;
-                  return <tr key={f.id}><th scope="row"><i className="flow-swatch" style={{ background: flowSlot(i) }} />{f.id}{noRoute && <span className="net-noroute" title="No route to destination">no route</span>}</th>
-                    <td>{s?.sent ?? 0}</td><td>{s?.delivered ?? 0}</td><td className={s?.dropped ? "count-bad" : ""}>{s?.dropped ?? 0}</td><td>{s?.mean_delay != null ? `${(s.mean_delay * 1000).toFixed(0)} ms` : "--"}</td></tr>;
+                  return <tr key={f.id}><th scope="row"><i className="flow-swatch" style={{ background: flowSlot(i) }} />{f.id}{noRoute && <span className="no-route" title="No route to the destination right now">no route</span>}</th>
+                    <td className="num">{st?.sent ?? 0}</td><td className="num">{st?.delivered ?? 0}</td><td className={`num${st?.dropped ? " is-bad" : ""}`}>{st?.dropped ?? 0}</td><td className="num">{st?.mean_delay != null ? `${(st.mean_delay * 1000).toFixed(0)} ms` : "--"}</td></tr>;
                 })}</tbody>
               </table>
             </div>
           </section>
-          <section className="net-panel">
-            <h2>Legend</h2>
-            <ul className="net-legend">
-              <li><i className="legend-dot" style={{ background: "var(--flow-0)" }} />Moving dot: a packet, colored by its flow</li>
-              <li><i className="legend-load" />Link thickness and darkness: load right now</li>
-              <li><span className="topo-congested-chip">⚠ 92%</span>Link nearly saturated (≥ 85%)</li>
-              <li><span className="topo-queue-chip">7</span>Packets waiting in a router</li>
-              <li><span className="topo-drop-chip">✕</span>Packet dropped there</li>
-              <li><span className="topo-down-chip">✕ DOWN</span>Failed link or router</li>
+          <section>
+            <h3>Reading the board</h3>
+            <ul className="board-legend">
+              <li><i className="legend-dot" />A packet, in its flow's colour</li>
+              <li><i className="legend-load" />Brighter, thicker link: more load right now</li>
+              <li><span className="congested-chip">92%</span>Link at 85% or more</li>
+              <li><span className="queue-chip">7</span>Packets waiting at a router</li>
+              <li><span className="drop-chip">×</span>A packet dropped there</li>
+              <li><span className="down-chip">down</span>Failed link or router</li>
             </ul>
           </section>
-          <section className="net-panel">
-            <h2>Events</h2>
-            {live.feed.length === 0 ? <p className="net-help">Failures, reroutes and drops appear here.</p>
+          <section>
+            <h3>Events</h3>
+            {live.feed.length === 0 ? <p className="net-help">Failures, reroutes and drops appear here as they happen.</p>
               : <ol className="event-feed">{live.feed.slice().reverse().map((line, i) => <li key={`${live.feed.length}-${i}`}>{line}</li>)}</ol>}
           </section>
         </aside>

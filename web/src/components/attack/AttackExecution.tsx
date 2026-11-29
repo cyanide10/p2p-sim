@@ -1,13 +1,15 @@
-import { Activity, Layers, LoaderCircle, Play, Server } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import type { PartitionPlan } from "../../api/types";
 import { StateBadge, type BadgeTone } from "../RunBits";
+import { NodePicker } from "../Signals";
 import type { ExecutionMode, PoolNode, RemoteCampaign } from "./types";
+import { runHref } from "../../lib/routes";
 
 const EXECUTION_MODES: Array<{ id: ExecutionMode; label: string; hint: string }> = [
-  { id: "local", label: "Local model", hint: "Runs in this browser; available offline." },
-  { id: "worker", label: "Node worker", hint: "One partition on a node; same result, computed remotely." },
-  { id: "pdes", label: "PDES pool", hint: "Topology tokens split across healthy nodes in lock-step." },
+  { id: "worker", label: "One node", hint: "One node computes the campaign. Kept in Runs." },
+  { id: "pdes", label: "Split across nodes", hint: "The estate is divided between the healthy nodes, which advance in lock-step. Kept in Runs." },
+  { id: "local", label: "This browser", hint: "Instant, and works without the nodes. Not kept." },
 ];
 
 interface Props {
@@ -67,11 +69,8 @@ export function AttackExecution({
   return (
     <section className="attack-exec" aria-labelledby="attack-exec-heading">
       <div className="attack-exec-head">
-        <div>
-          <p className="eyebrow">EXECUTION</p>
-          <h2 id="attack-exec-heading">Where the campaign runs</h2>
-        </div>
-        <p>Keep the deterministic browser model, offload the same campaign to one node worker, or split the topology across the PDES pool.</p>
+        <h2 id="attack-exec-heading">Where it runs</h2>
+        <p>Every choice computes the same campaign from the same seed; only where the work happens changes.</p>
       </div>
 
       <div className="attack-exec-modes" role="radiogroup" aria-label="Execution mode">
@@ -81,7 +80,6 @@ export function AttackExecution({
             className={`attack-exec-mode ${mode === item.id ? "is-active" : ""}`}
             onClick={() => onMode(item.id)}
             onKeyDown={(event) => moveMode(event, item.id)}>
-            {item.id === "local" ? <Activity size={16} /> : item.id === "worker" ? <Server size={16} /> : <Layers size={16} />}
             <span><strong>{item.label}</strong><small>{item.hint}</small></span>
           </button>
         ))}
@@ -89,47 +87,43 @@ export function AttackExecution({
 
       {mode !== "local" && (
         <div className="attack-exec-pool">
-          <label className="attack-exec-field"><span>Coordinator</span>
-            <select value={coordinator} onChange={(event) => onCoordinator(event.target.value)}>
-              {pool.length === 0 && <option value="">No nodes discovered</option>}
-              {pool.map((node) => <option key={node.id} value={node.id} disabled={!node.healthy}>{node.id}{node.healthy ? "" : " · down"}</option>)}
-            </select>
-          </label>
+          <NodePicker name="attack-coordinator" label={mode === "worker" ? "Computed on" : "Coordinator"} pool={pool} value={coordinator} onChange={onCoordinator} />
           {mode === "pdes" && (
-            <label className="attack-exec-field"><span>Partitions</span>
+            <label className="number-field number-field--short"><span className="field-label">Parts</span>
               <select value={Math.min(parts, maxParts)} onChange={(event) => onParts(Number(event.target.value))}>
                 {Array.from({ length: maxParts }, (_, index) => index + 1).map((value) => <option key={value} value={value}>{value}</option>)}
               </select>
             </label>
           )}
-          {mode === "worker" && <span className="attack-exec-note">1 partition · {healthyCount} healthy {healthyCount === 1 ? "node" : "nodes"}</span>}
+          {mode === "worker" && <span className="attack-exec-note">{healthyCount} healthy {healthyCount === 1 ? "node" : "nodes"} available</span>}
           {mode === "pdes" && (
-            <label className="attack-exec-check">
+            <label className="check-row check-row--inline">
               <input type="checkbox" checked={baseline} onChange={(event) => onBaseline(event.target.checked)} />
-              <span>Serial baseline</span>
+              <span><strong>Also run on one node</strong></span>
             </label>
           )}
           {mode === "pdes" && (
-            <button type="button" className="ghost-button" onClick={onPreview} disabled={planning || !coordinator || maxParts < 1}>
-              {planning ? <LoaderCircle size={14} className="button-spin" /> : <Layers size={14} />}Preview placement
+            <button type="button" className="button button--quiet" onClick={onPreview} disabled={planning || !coordinator || maxParts < 1}>
+              {planning && <LoaderCircle size={14} className="spin" aria-hidden="true" />}Preview the placement
             </button>
           )}
-          <button type="button" className="primary-button" onClick={onRun} disabled={submitting || !coordinator}>
-            {submitting ? <LoaderCircle size={14} className="button-spin" /> : <Play size={14} fill="currentColor" />}
-            {mode === "worker" ? "Run on worker" : `Run on ${effectiveParts} partitions`}
+          <button type="button" className="button button--primary" onClick={onRun} disabled={submitting || !coordinator}>
+            {submitting && <LoaderCircle size={14} className="spin" aria-hidden="true" />}
+            {mode === "worker" ? `Run on ${coordinator || "a node"}` : `Run split ${effectiveParts} ways`}
           </button>
+          {remote && <a className="text-link" href={runHref(remote.runId)}>Open the stored run</a>}
         </div>
       )}
 
       {(plan || remote) && (
         <details className="attack-exec-detail" open={detailOpen} onToggle={(event) => setDetailOpen(event.currentTarget.open)}>
           <summary>
-            <span>Execution detail</span>
+            <span>On the nodes</span>
             <span className="attack-exec-detail-hint">
               {remote ? (
                 <>
                   <StateBadge className="attack-status" tone={remoteTone} label={state === "failed" ? "failed" : report ? "complete" : state ?? "queued"} />
-                  {`${done} / ${total || "?"} windows · T+ ${simulated.toFixed(1)}s`}
+                  {`${done} of ${total || "?"} windows, ${simulated.toFixed(1)} s`}
                 </>
               ) : plan ? `${plan.parts} parts · ${plan.windows} windows` : ""}
             </span>
@@ -139,8 +133,8 @@ export function AttackExecution({
             <div className="attack-exec-plan">
               <span><strong>{plan.parts}</strong> parts</span>
               <span><strong>{plan.windows}</strong> lock-step windows</span>
-              <span><strong>{plan.lookahead.toFixed(1)}s</strong> lookahead</span>
-              <span>tokens / part: {plan.load.join(" · ")}</span>
+              <span><strong>{plan.lookahead.toFixed(1)} s</strong> per window</span>
+              <span>Assets per part: {plan.load.join(", ")}</span>
             </div>
           )}
 
@@ -152,27 +146,27 @@ export function AttackExecution({
                   tone={remoteTone}
                   label={state === "failed" ? "failed" : report ? "complete" : state ?? "queued"}
                 />
-                <code>{remote.runId}</code>
+                <code>{remote.runId.slice(0, 12)}…</code>
                 <span>{effectiveParts === 1 ? "1 worker" : `${effectiveParts} partitions`}</span>
               </div>
               <div className="attack-exec-progress">
                 <i><b style={{ width: `${total ? Math.min(100, (done / total) * 100) : 4}%` }} /></i>
-                <span>{done} / {total || "?"} windows · T+ {simulated.toFixed(1)}s</span>
+                <span>{done} of {total || "?"} windows, {simulated.toFixed(1)} s</span>
               </div>
               <div className="attack-exec-workers">
                 {Object.entries(report?.partitions ?? remote.status?.partitions ?? {}).map(([node, timing]) => (
                   <div key={node}>
                     <strong>{node}</strong>
-                    <span>{timing.messages} msgs · {timing.compute_s.toFixed(2)}s compute · {timing.wait_s.toFixed(2)}s wait</span>
+                    <span>{timing.messages} messages, {timing.compute_s.toFixed(2)} s computing, {timing.wait_s.toFixed(2)} s waiting</span>
                   </div>
                 ))}
               </div>
               {report && (
                 <p className="attack-exec-result">
-                  Merged {report.metrics?.samples.length ?? 0} campaign samples
-                  {report.results_identical !== undefined && ` · baseline ${report.results_identical ? "identical" : "differs"}`}
-                  {report.speedup !== undefined && ` · ${report.speedup.toFixed(2)}× vs serial`}
-                  {report.failed_node && ` · failed on ${report.failed_node}`}
+                  Merged {report.metrics?.samples.length ?? 0} campaign samples.
+                  {report.results_identical !== undefined && ` ${report.results_identical ? "Identical to the one-node run." : "Differs from the one-node run."}`}
+                  {report.speedup !== undefined && ` ${report.speedup.toFixed(2)}× the speed of one node.`}
+                  {report.failed_node && ` Failed on ${report.failed_node}.`}
                 </p>
               )}
             </div>
