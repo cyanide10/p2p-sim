@@ -3,7 +3,17 @@ import { estimateOneNodeSeconds, generateRegionsScenario, ONE_NODE_PACKETS_PER_S
 
 describe("samples", () => {
   it("are all valid", () => {
-    for (const sample of SAMPLES) expect(checkScenario(sample.scenario), sample.id).toEqual([]);
+    for (const sample of SAMPLES) expect(checkScenario(sample.scenario, needsSplit(sample.scenario) ? "split" : "single"), sample.id).toEqual([]);
+  });
+
+  it("include a backbone that only a split run can take, at 1.5 to 3.5 minutes on one node", () => {
+    const backbone = SAMPLES.find((s) => s.id === "backbone");
+    expect(backbone?.label).toBe("Large multi-region backbone (split runs)");
+    expect(needsSplit(backbone!.scenario)).toBe(true);
+    expect(checkScenario(backbone!.scenario, "split")).toEqual([]);
+    const seconds = estimateOneNodeSeconds(backbone!.scenario);
+    expect(seconds).toBeGreaterThanOrEqual(90);
+    expect(seconds).toBeLessThanOrEqual(200);
   });
 });
 

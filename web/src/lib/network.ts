@@ -141,10 +141,14 @@ export interface RegionOptions {
   seed: number;
 }
 
-/** Defaults for the region generator: about 1.8 million packets, 2 to 3 minutes on one node. */
+/**
+ * Defaults for the region generator and the backbone sample: about 1.9 million
+ * offered packets. Measured 2026-11-29 on the 3-node Docker pool (seed 2026):
+ * one node 97 s, split three ways 48 s (2.0x), results identical.
+ */
 export const DEFAULT_REGION_OPTIONS: Omit<RegionOptions, "seed"> = {
-  regions: 6, accessPerRegion: 4, hostsPerAccess: 6, flowsPerRegion: 40, flowRate: 25,
-  crossShare: 0.1, wanDelay: 0.1, duration: 300,
+  regions: 6, accessPerRegion: 4, hostsPerAccess: 6, flowsPerRegion: 40, flowRate: 27,
+  crossShare: 0.1, wanDelay: 0.15, duration: 300,
 };
 
 /** Packets one node simulates per second (measured 2026-11-29 in a node container). */
@@ -625,6 +629,8 @@ export const SAMPLES: Array<{ id: string; label: string; scenario: Scenario }> =
     },
   },
   { id: "wan", label: "Three-site WAN (fast when split across nodes)", scenario: threeSiteWan() },
+  // Heavy on purpose: minutes on one node, so splitting it across the pool pays.
+  { id: "backbone", label: "Large multi-region backbone (split runs)", scenario: generateRegionsScenario({ ...DEFAULT_REGION_OPTIONS, seed: 2026 }) },
 ];
 
 /** The network the lab opens with when nothing is saved. */
