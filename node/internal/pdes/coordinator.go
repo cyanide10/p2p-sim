@@ -259,6 +259,14 @@ func (m *Manager) Get(id string) (*Run, bool) {
 	return run, ok
 }
 
+// partsRangeError explains the allowed part count. The candidates are the
+// nodes that answer and share their compute, plus this node, which always
+// takes part in runs it coordinates; a healthy node that is not sharing does
+// not count.
+func partsRangeError(usable int) error {
+	return fmt.Errorf("parts must be between 1 and %d, the nodes that are up and sharing (this node always counts)", usable)
+}
+
 func (m *Manager) Plan(ctx context.Context, scenario json.RawMessage, parts int) (Plan, error) {
 	if len(scenario) == 0 || string(scenario) == "null" {
 		return Plan{}, errors.New("scenario is required")
@@ -271,7 +279,7 @@ func (m *Manager) Plan(ctx context.Context, scenario json.RawMessage, parts int)
 		parts = len(healthy)
 	}
 	if parts < 1 || parts > len(healthy) {
-		return Plan{}, fmt.Errorf("parts must be between 1 and the %d healthy nodes", len(healthy))
+		return Plan{}, partsRangeError(len(healthy))
 	}
 	return m.planner.Plan(ctx, scenario, parts)
 }
@@ -292,7 +300,7 @@ func (m *Manager) Start(ctx context.Context, req RunRequest) (*Run, error) {
 		parts = *req.Parts
 	}
 	if parts < 1 || parts > len(healthy) {
-		return nil, fmt.Errorf("parts must be between 1 and the %d healthy nodes", len(healthy))
+		return nil, partsRangeError(len(healthy))
 	}
 	plan, err := m.planner.Plan(ctx, req.Scenario, parts)
 	if err != nil {

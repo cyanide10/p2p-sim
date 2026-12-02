@@ -8,7 +8,7 @@ import { runHref } from "../../lib/routes";
 
 const EXECUTION_MODES: Array<{ id: ExecutionMode; label: string; hint: string }> = [
   { id: "worker", label: "One node", hint: "One node computes the campaign. Kept in Runs." },
-  { id: "pdes", label: "Split across nodes", hint: "The estate is divided between the healthy nodes, which advance in lock-step. Kept in Runs." },
+  { id: "pdes", label: "Split across nodes", hint: "The estate is divided between the nodes that are up and sharing, which advance in lock-step. Kept in Runs." },
   { id: "local", label: "This browser", hint: "Instant, and works without the nodes. Not kept." },
 ];
 
