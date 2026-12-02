@@ -1,5 +1,7 @@
 # Web UI redesign — handoff for the next agent
 
+> **Superseded on 2026-11-29.** Its bug fixes, routes and `web/src/lib/` logic still hold. The visual design described here was replaced by the "signal box" redesign (commit `e38b166`, merged in PR #6). For anything visual, read [`2026-11-29-signal-box-ui-handoff.md`](2026-11-29-signal-box-ui-handoff.md). Kept for its history and evidence only.
+
 Read this before continuing the GUI redesign. The design and its evidence are
 in [`2026-11-28-web-ui-redesign-report.md`](2026-11-28-web-ui-redesign-report.md)
 (the "report"). The report cites screenshots by filename; those lived in a

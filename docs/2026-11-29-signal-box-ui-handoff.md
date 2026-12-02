@@ -1,5 +1,7 @@
 # Web UI "signal box" redesign: handoff
 
+Written 2026-11-29; last updated 2026-11-29 (after the merge, see "Change log").
+
 Read this before changing the GUI (`web/`). It records the state of the
 redesign done on 2026-11-29, the design system it uses, how to run and check
 it, and what is still open.
@@ -12,9 +14,10 @@ scratch with those files ignored; the logic they describe (`web/src/lib/`,
 
 ## State
 
-- **Nothing is committed.** Everything below is in the working tree on `main`,
-  on top of `590ab59`. The uncommitted `node/internal/sim/*` and
-  `docs/ui-redesign-handoff.md` changes predate this work and are not part of it.
+- **Committed and on `main`** (2026-11-29): the redesign is commit `e38b166`
+  ("UI Reworked"), merged as PR #6 in `27a7dce`. It sits on `590ab59`. The
+  `node/internal/sim/*` merge-line fix (B15) and the edits to
+  `docs/ui-redesign-handoff.md` went in with the same commit.
 - **Checks:** `cd web && npm run typecheck && npm test` passes (131 tests).
   `VITE_USE_MOCK=false npx vite build` passes.
 - **Running stack:** `docker compose -f docker-compose.yml -f docker-compose.web.yml up --build -d`
@@ -24,9 +27,14 @@ scratch with those files ignored; the logic they describe (`web/src/lib/`,
   serial results identical) and a 3-way split run of the Three-site WAN sample
   (seed 2026, results identical to one node, 1.57×). Both are in the gateway's
   run history (`gateway-data` volume).
-- **Not verified against real nodes:** live network streaming
-  (`/api/netstream`) after the redesign, network batch and attack runs started
-  from the new forms. Their pages were checked with fixture data only.
+- **Verified against real nodes on 2026-11-29, after the merge:** a network
+  batch of the Three-site WAN sample (12 replications, seed 2026, `complete`,
+  2.96× "work done in parallel" on 3 nodes); its Live and Results tabs render
+  at 1440 px; pressing Play in "Watch the traffic" streams `/api/netstream`
+  (packets move, flow counts rise, no console errors). Raw `/api/netstream`
+  also checked with curl (meta, send, hop, deliver and stats events).
+- **Still not verified against real nodes:** attack runs (one node and split)
+  started from the new form. See "Still open".
 
 ## The design in one paragraph
 
@@ -161,14 +169,52 @@ then posted to `/api/pdes/plan` and `/api/runs` with `"kind":"pdes"`.
 
 ## Still open
 
-1. Drive network batch, attack (one node and split) and live network streaming
-   end to end on the real stack with the new UI, and fix anything that breaks.
-2. `components/NetworkPdesPanel.tsx` is unused dead code (it still has old
-   class names). Delete it, or confirm with the user first.
-3. `docs/ui-redesign-handoff.md` and the 2026-11-28 report still describe the
-   old look; mark them superseded or remove them, if the user agrees.
-4. Report "key figures" (`.figures`) are still plain paper; a natural next step
+Updated 2026-11-29.
+
+1. **Attack runs** (one node and split) from the new form have not been run on
+   the real stack; their pages were checked with fixture data only.
+2. Report "key figures" (`.figures`) are still plain paper; a natural next step
    is the same Readout treatment used on Overview and Nodes, if wanted.
-5. The guideline audit (Vercel web interface guidelines) kept sentence case on
+3. The guideline audit (Vercel web interface guidelines) kept sentence case on
    purpose instead of Title Case; that is a design choice, not an omission.
-6. Commit the work when the user asks; there is no branch for it yet.
+
+## Change log
+
+- **2026-11-29:** redesign written and handed off (uncommitted at the time).
+- **2026-11-29:** committed as `e38b166` and merged to `main` via PR #6
+  (`27a7dce`).
+- **2026-11-29 (follow-up):** deleted the unused `components/NetworkPdesPanel.tsx`;
+  marked `ui-redesign-handoff.md` and `2026-11-28-web-ui-redesign-report.md`
+  as superseded; updated the GUI sections of `architecture.md` and
+  `function-interactions.md` to the new routes and pages; verified network
+  batch and live network streaming on the real stack (above). Checks:
+  `npm run typecheck` and `npm test` (131 tests) pass.
+- **2026-11-29 (big networks, branch `feature/heavy-split-network`):** split
+  runs can now take networks that are too big for one node. Design:
+  `docs/superpowers/specs/2026-11-29-heavy-split-network-design.md`. Plan:
+  `docs/superpowers/plans/2026-11-29-heavy-split-network.md`.
+  - Node fixes. The worker reaper closed a partition worker whose step ran
+    longer than 60 s. The baseline worker's finish reply was 122 MB for the
+    new sample, over the 64 MiB limit. The reaper now skips a busy worker,
+    and the baseline worker is opened `metrics_only`.
+  - GUI. Split-run limits, a multi-region generator, the "Large multi-region
+    backbone" sample, smaller drawing above 60 nodes, and baseline progress
+    on the run's **Live** tab.
+  - Measured on the 3-node Docker pool with the sample, seed 2026 and 3
+    regions. Run 1: one node 97.5 s, split 48.4 s, 2.01x. Run 2: one node
+    103.5 s, split 49.5 s, 2.09x. Both runs reported identical results. Each
+    node computed for about 33 s and waited for 2 to 5 s. Worker start-up and
+    the merge of results take most of the remaining split time.
+- **2026-11-29 (open items):** fixed two items from "Still open".
+  - The player's flows table no longer clips its last column. The rail is
+    380 px wide instead of 320 px, its table has narrower cell padding, and a
+    flow name longer than 14 characters ends in an ellipsis and shows in full
+    on hover. Measured on the WAN sample: the table was 372 px wide in a
+    320 px rail; it is now 380 px in a 380 px rail at both 1440 px and 1101 px.
+  - Below 720 px the run panel's mode tabs share the width and wrap their
+    labels, so **Split one copy** stays on screen at 390 px. It ended at
+    x = 505 before the fix and ends at x = 373 now.
+  - The live-stream speed cap needed no change. `playbackSpeeds` offers only
+    speeds the node accepts (the WAN sample gets 0.25× only), and a refusal
+    shows the node's own sentence, such as "21600 packets per second at this
+    speed exceeds 150; lower the speed".

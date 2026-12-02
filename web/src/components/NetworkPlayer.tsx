@@ -171,7 +171,7 @@ export function NetworkPlayer({ api, scenario, copies, autoPlay = false, default
                 <tbody>{scenario.flows.map((f, i) => {
                   const st = live.flows[f.id];
                   const noRoute = live.routes[f.id]?.length === 0;
-                  return <tr key={f.id}><th scope="row"><i className="flow-swatch" style={{ background: flowSlot(i) }} />{f.id}{noRoute && <span className="no-route" title="No route to the destination right now">no route</span>}</th>
+                  return <tr key={f.id}><th scope="row"><i className="flow-swatch" style={{ background: flowSlot(i) }} /><span className="flow-name" title={f.id}>{f.id}</span>{noRoute && <span className="no-route" title="No route to the destination right now">no route</span>}</th>
                     <td className="num">{st?.sent ?? 0}</td><td className="num">{st?.delivered ?? 0}</td><td className={`num${st?.dropped ? " is-bad" : ""}`}>{st?.dropped ?? 0}</td><td className="num">{st?.mean_delay != null ? `${(st.mean_delay * 1000).toFixed(0)} ms` : "--"}</td></tr>;
                 })}</tbody>
               </table>

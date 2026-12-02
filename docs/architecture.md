@@ -1,7 +1,8 @@
 # p2p-sim — end-to-end architecture (briefing for an AI agent)
 
 This document describes the system **as implemented** (as of commit `1b46ed4`,
-2026-10-26). Read it before changing code. It tells you what each layer does,
+2026-10-26; the GUI section was updated on 2026-11-29 for the
+redesign in `e38b166`). Read it before changing code. It tells you what each layer does,
 the contracts between layers, the invariants you must not break, and where to
 make common changes. File paths are relative to the repo root.
 
@@ -339,19 +340,32 @@ Full detail: `docs/gateway-api.md`.
 
 ## 7. GUI — `web/` (React + TypeScript + Vite)
 
-- **Routing:** hash-based, in `web/src/App.tsx`: `#/cluster`, `#/network`,
-  `#/attack`, `#/traffic`, `#/launch` (`?resubmit=<run>`), `#/live/<run_id>`,
-  `#/report/<run_id>`.
+- **Routing** (updated 2026-11-29): hash-based, in `web/src/App.tsx` and
+  `web/src/lib/routes.ts`. The app is organised around runs: `#/` (Home),
+  `#/new` (kind chooser), `#/new/queue` (`?resubmit=<run>`), `#/new/network`,
+  `#/new/attack`, `#/sandbox/queue` (live single queue), `#/runs`,
+  `#/runs/<run_id>?tab=live|results`, `#/compare?ids=…`, `#/cluster` (Nodes)
+  and `#/help`. The old addresses (`#/launch`, `#/network`, `#/attack`,
+  `#/traffic`, `#/live/<id>`, `#/report/<id>`) redirect (`redirectFor`).
 - **API:** `web/src/api/client.ts` defines the `ApiClient` interface, with a
   real HTTP implementation and `api/mock/MockApiClient.ts` (scripted scenarios
   for development without nodes). The `VITE_USE_MOCK` env var selects one.
   Types are in `api/types.ts`.
-- **Pages:**
+- **Pages** (visual design: `docs/2026-11-29-signal-box-ui-handoff.md`):
+  - `HomePage` (also exports `NewRunPage`): live pool board, readouts,
+    examples and recent runs (`listRuns`).
+  - `RunsPage`: run ledger with compare and a starred baseline
+    (`lib/baseline.ts`); `ComparePage` lays chosen runs side by side.
+  - `RunDetailPage`: one page per run that owns its identity and switches
+    between `LivePage` and `ReportPage` tabs.
+  - `NodesPage`: the cluster view (`getCluster`); `HelpPage`: glossary and
+    demo script.
   - `NetworkPage`: draw a topology (`components/TopologyCanvas.tsx`) or
     generate a grid or torus (`lib/network.ts` `generateGridScenario`). Add
     flows and failure events. Then watch live (`/api/netstream`), run on all
     nodes (`kind:"network"`) or run partitioned (`kind:"pdes"`, with a
-    colour-coded partition preview from `/api/pdes/plan`).
+    colour-coded partition preview from `/api/pdes/plan`). The run controls
+    live in `components/NetworkRunPanel.tsx`.
   - `AttackPage`: the Threat lab. Four deterministic campaigns (`lib/attack.ts`)
     with an animated map (`components/AttackMap.tsx`), phase timeline, event log
     and charts. Runs in the browser (offline), on one node worker, or as a PDES
@@ -359,6 +373,12 @@ Full detail: `docs/gateway-api.md`.
     `kind:"attack"`; remote failures fall back to the local model.
   - `TrafficPage`: live single M/M/1 queue.
   - `LaunchPage`: M/M/1 batch form, coordinator picker, retry on 409.
+  - Big networks (added 2026-11-29): `checkScenario(sc, "split")` and
+    `needsSplit` let a network that is too big for one node run only as a
+    split run. `generateRegionsScenario` builds campus regions joined by slow
+    long-haul links. The "Large multi-region backbone" sample uses it: 180
+    hosts and routers, about 1.9 million offered packets. `labelMode` hides
+    host labels above 60 nodes and all labels above 300.
   - `LivePage`: polls a run. It branches on `params.kind`: M/M/1 progress, the
     network player (`components/NetworkPlayer.tsx`), PDES windows and a
     compute-vs-wait bar (`lib/pdes.ts` `partitionBreakdown`), or the same
@@ -448,13 +468,14 @@ Fixed on 2026-11-08: the hop limit restarting at partition boundaries
 (records now carry `hops`; test `test_hop_limit_carries_across_partitions`)
 and the status reading `complete` before the baseline ran.
 
-1. **The GUI generator is capped at 60 nodes** (shared `LIMITS.nodes`), but
-   partitioned runs allow 2,000. A PDES-specific limit is needed to generate
-   networks large enough to show a speedup.
+1. Resolved on 2026-11-29. The GUI applied the 60-node limit to every run.
+   Split runs now use `SPLIT_LIMITS` in `web/src/lib/network.ts`, which
+   copies `validate(partitioned=True)` in `sim/netsim.py`: 2,000 hosts and
+   routers, 6,000 links, 400 flows, 200 failures and 2,000,000 packets.
 2. **Speedup timing is asymmetric:** the partitioned wall time includes
    starting the workers; the baseline wall time excludes its own start. This
    slightly understates the speedup.
-3. The single-queue Live traffic page (`#/traffic`) overlaps with the Network
+3. The single-queue live page (`#/sandbox/queue`, formerly `#/traffic`) overlaps with the Network
    lab's live view. It is kept for now; removing it is a product decision.
 
 ## 13. Further reading

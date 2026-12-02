@@ -1,6 +1,6 @@
 # p2p-sim: how the functions interact
 
-As of 2026-11-26, commit `d5b9b59` (main). Paths are relative to the repo root.
+As of 2026-11-26, commit `d5b9b59` (main). The GUI section was updated on 2026-11-29 for the redesign in `e38b166`; the backend sections are unchanged. Paths are relative to the repo root.
 
 ## Overview
 
@@ -256,15 +256,20 @@ Every page reaches the backend through one interface, `ApiClient` in `web/src/ap
 - `HttpApiClient.request` is the single JSON path: `fetch` → parse → throw `ApiError(message, status)` on any non-2xx, taking `error` from the gateway's body.
 - `readEventStream` handles both live streams. It uses `fetch` (not `EventSource`) so a refused stream keeps its error message, pipes the body through `createSseParser`, and returns an abort function.
 - `lib/poll.ts` `startPolling` schedules the next tick only after the previous one settles, so slow responses never overlap.
-- Routing is a hash router in `App.tsx` (`parseHash`): `#/cluster`, `#/network`, `#/attack`, `#/traffic`, `#/launch`, `#/live/<run_id>`, `#/report/<run_id>`.
+- Routing is a hash router in `App.tsx` (`parseHash`) with the route rules in `lib/routes.ts`: `#/`, `#/new`, `#/new/queue`, `#/new/network`, `#/new/attack`, `#/sandbox/queue`, `#/runs`, `#/runs/<run_id>?tab=live|results`, `#/compare?ids=…`, `#/cluster`, `#/help`. Old addresses (`#/launch`, `#/network`, `#/attack`, `#/traffic`, `#/live/<id>`, `#/report/<id>`) redirect to these.
 
 ### Which page calls what
 
 | Page or component | `ApiClient` calls | Gateway route | Helpers it leans on |
 | --- | --- | --- | --- |
-| Cluster (`App.tsx`) | `getCluster` | `GET /api/cluster` | `NodeResources`, `lib/resources.ts` |
-| `LaunchPage` | `getConfig`, `getCluster`, `getRun` (resubmit), `createRun` | `/api/config`, `/api/cluster`, `POST /api/runs` | `lib/validation.ts`; retries another node on 409 |
-| `NetworkPage` | `createNetworkRun`, `planPDES`, `createPDESRun` | `POST /api/runs`, `POST /api/pdes/plan` | `TopologyCanvas`, `lib/network.ts`, `lib/pdes.ts` `splitOutlook` |
+| `HomePage` | `getCluster`, `listRuns` | `GET /api/cluster`, `GET /api/runs` | `PoolBoard`, `RunLedger`, `Signals` readouts |
+| `RunsPage` | `listRuns` | `GET /api/runs` | `RunLedger`, `lib/baseline.ts` |
+| `ComparePage` | `getRun` (per selected run) | `GET /api/runs/{id}` | — |
+| `RunDetailPage` | `getRun` | `GET /api/runs/{id}` | hosts `LivePage` / `ReportPage` as tabs |
+| `NodesPage` (`#/cluster`) | `getCluster`, `getConfig` | `GET /api/cluster`, `/api/config` | `PoolBoard`, `NodeResources`, `lib/resources.ts` |
+| `usePool` (run pages) | `getCluster` | `GET /api/cluster` | polled for the pool board |
+| `LaunchPage` | `getConfig`, `getCluster`, `getRun` (resubmit), `createRun` via `lib/resubmit.ts` `startRun` | `/api/config`, `/api/cluster`, `POST /api/runs` | `lib/validation.ts`; retries another node on 409 |
+| `NetworkPage` + `NetworkRunPanel` | `getConfig`, `getCluster`, `createNetworkRun`, `planPDES`, `createPDESRun` | `POST /api/runs`, `POST /api/pdes/plan` | `TopologyCanvas`, `lib/network.ts`, `lib/pdes.ts` `splitOutlook` |
 | `NetworkPlayer` | `openNetworkTraffic` | `POST /api/netstream` | packet animation on the topology |
 | `TrafficPage` | `openTraffic` | `GET /api/stream` | `lib/traffic.ts`, `LineChart` |
 | `AttackPage` | `planAttack`, `createAttackRun`, `getStatus`, `getReport` (polled every 1.2 s) | `/api/attack/plan`, `POST /api/runs`, status / report | `lib/attack.ts` (local model), `AttackMap` |

@@ -20,6 +20,7 @@ type hostSession struct {
 	worker     Worker
 	release    func()
 	lastActive time.Time
+	busy       bool
 	mu         sync.Mutex
 }
 
@@ -86,7 +87,9 @@ func (h *Host) Open(ctx context.Context, run string, req OpenRequest) error {
 		return errors.New("partition host is closed")
 	}
 	session.worker, session.release = worker, release
+	h.setBusy(session, true)
 	err = worker.Open(ctx, req)
+	h.setBusy(session, false)
 	if err != nil {
 		_ = worker.Close()
 		session.worker, session.release = nil, nil
@@ -109,14 +112,9 @@ func (h *Host) Step(ctx context.Context, run string, req StepRequest) (StepRespo
 	if session.worker == nil {
 		return StepResponse{}, errors.New("partition run is still opening")
 	}
+	h.setBusy(session, true)
 	response, err := session.worker.Step(ctx, req)
-	if err == nil {
-		h.mu.Lock()
-		if h.sessions[run] == session {
-			session.lastActive = time.Now()
-		}
-		h.mu.Unlock()
-	}
+	h.setBusy(session, false)
 	return response, err
 }
 
@@ -130,7 +128,9 @@ func (h *Host) Finish(ctx context.Context, run string) (FinishResponse, error) {
 	if session.worker == nil {
 		return FinishResponse{}, errors.New("partition run is still opening")
 	}
+	h.setBusy(session, true)
 	response, finishErr := session.worker.Finish(ctx)
+	h.setBusy(session, false)
 	h.closeSession(session)
 	h.remove(run, session)
 	return response, finishErr
@@ -157,6 +157,17 @@ func (h *Host) get(run string) (*hostSession, error) {
 	}
 	session.lastActive = time.Now()
 	return session, nil
+}
+
+func (h *Host) setBusy(session *hostSession, busy bool) {
+	h.mu.Lock()
+	session.busy = busy
+	session.lastActive = time.Now()
+	h.mu.Unlock()
+}
+
+func (h *Host) idleLocked(session *hostSession, now time.Time) bool {
+	return !session.busy && now.Sub(session.lastActive) >= h.idleTimeout
 }
 
 func (h *Host) remove(run string, expected *hostSession) {
@@ -200,7 +211,7 @@ func (h *Host) reap(ctx context.Context) {
 				session *hostSession
 			}, 0)
 			for run, session := range h.sessions {
-				if now.Sub(session.lastActive) >= h.idleTimeout {
+				if h.idleLocked(session, now) {
 					idle = append(idle, struct {
 						run     string
 						session *hostSession
@@ -210,6 +221,13 @@ func (h *Host) reap(ctx context.Context) {
 			h.mu.Unlock()
 			for _, entry := range idle {
 				entry.session.mu.Lock()
+				h.mu.Lock()
+				stillIdle := h.sessions[entry.run] == entry.session && h.idleLocked(entry.session, time.Now())
+				h.mu.Unlock()
+				if !stillIdle {
+					entry.session.mu.Unlock()
+					continue
+				}
 				h.closeSession(entry.session)
 				entry.session.mu.Unlock()
 				h.remove(entry.run, entry.session)

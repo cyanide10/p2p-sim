@@ -169,6 +169,8 @@ export interface PDESStatus {
   totals?: PacketTotals;
   cut_traffic?: Record<string, number>;
   live?: PDESLiveLoad;
+  /** Simulated seconds the one-node baseline has reached; only while phase is "baseline". */
+  baseline_time?: number;
   failed_node?: string;
   error?: string;
   stale?: boolean;
