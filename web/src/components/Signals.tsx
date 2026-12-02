@@ -129,7 +129,8 @@ export function Facts({ children, className }: { children: ReactNode; className?
  * down cannot be picked. Arrow keys move between nodes, as in a radio group.
  */
 export function NodePicker({ pool, value, onChange, label, disabled = false, name }: {
-  pool: Array<{ id: string; healthy: boolean }>;
+  /** `sharing: false` on a node of another machine makes it unavailable. */
+  pool: Array<{ id: string; healthy: boolean; sharing?: boolean | null; local?: boolean }>;
   value: string;
   onChange: (id: string) => void;
   label: string;
@@ -148,21 +149,28 @@ export function NodePicker({ pool, value, onChange, label, disabled = false, nam
     <fieldset className="node-picker" disabled={disabled}>
       <legend className="field-label">{label}</legend>
       <div className="node-picker-options">
-        {pool.map((node) => (
-          <label key={node.id} className={`node-chip${value === node.id ? " is-selected" : ""}${node.healthy ? "" : " is-down"}`}>
-            <input
-              type="radio"
-              name={name}
-              value={node.id}
-              checked={value === node.id}
-              disabled={!node.healthy}
-              onChange={() => onChange(node.id)}
-            />
-            <Lamp tone={node.healthy ? "clear" : "danger"} />
-            <span className="node-chip-id" translate="no">{node.id}</span>
-            {!node.healthy && <span className="node-chip-note">down</span>}
-          </label>
-        ))}
+        {pool.map((node) => {
+          const closed = node.healthy && node.sharing === false && !node.local;
+          const usable = node.healthy && !closed;
+          return (
+            <label key={node.id} className={`node-chip${value === node.id ? " is-selected" : ""}${usable ? "" : " is-down"}`}
+              title={closed ? "Its owner switched sharing off" : undefined}>
+              <input
+                type="radio"
+                name={name}
+                value={node.id}
+                checked={value === node.id}
+                disabled={!usable}
+                onChange={() => onChange(node.id)}
+              />
+              <Lamp tone={!node.healthy ? "danger" : closed ? "caution" : "clear"} />
+              <span className="node-chip-id" translate="no">{node.id}</span>
+              {node.local && <span className="node-chip-note">this machine</span>}
+              {!node.healthy && <span className="node-chip-note">down</span>}
+              {closed && <span className="node-chip-note">not sharing</span>}
+            </label>
+          );
+        })}
       </div>
     </fieldset>
   );

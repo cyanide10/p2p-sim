@@ -23,6 +23,8 @@ export type TrafficHandler = (event: TrafficEvent) => void;
 export interface ApiClient {
   getConfig(): Promise<GatewayConfig>;
   getCluster(): Promise<ClusterSnapshot>;
+  /** Switches whether one of this machine's nodes shares its compute with the pool. */
+  setSharing(nodeId: string, sharing: boolean): Promise<{ id: string; sharing: boolean }>;
   createRun(coordinator: string, params: RunParameters): Promise<RunCreated>;
   listRuns(limit: number, offset: number): Promise<RunList>;
   getRun(runId: string): Promise<RunRecord>;
@@ -85,6 +87,13 @@ export class HttpApiClient implements ApiClient {
 
   getCluster() {
     return this.request<ClusterSnapshot>("/api/cluster");
+  }
+
+  setSharing(nodeId: string, sharing: boolean) {
+    return this.request<{ id: string; sharing: boolean }>(`/api/nodes/${encodeURIComponent(nodeId)}/sharing`, {
+      method: "POST",
+      body: JSON.stringify({ sharing }),
+    });
   }
 
   createRun(coordinator: string, params: RunParameters) {

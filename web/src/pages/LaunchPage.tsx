@@ -1,10 +1,11 @@
 import { Dices, LoaderCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, createApiClient } from "../api/client";
-import type { GatewayConfig, MockScenario, Peer, RunCreated, RunParameters, RunRecord } from "../api/types";
+import type { ClusterNode, GatewayConfig, MockScenario, Peer, RunCreated, RunParameters, RunRecord } from "../api/types";
 import { LoadingState, Notice, PageHeading } from "../components/PagePrimitives";
 import { Lamp, NodePicker, SeedPlate } from "../components/Signals";
 import { startRun } from "../lib/resubmit";
+import { pickerNodes, preferredNode, usableIds } from "../lib/sharing";
 import { randomSeed, validateRun, type RunField } from "../lib/validation";
 
 type NumericField = Exclude<keyof RunParameters, "serial_baseline" | "baseline" | "parts" | "kind" | "scenario">;
@@ -120,6 +121,7 @@ export function LaunchPage({
   const api = useMemo(() => createApiClient(scenario), [scenario]);
   const [config, setConfig] = useState<GatewayConfig | null>(null);
   const [healthyIds, setHealthyIds] = useState<Set<string>>(new Set());
+  const [clusterNodes, setClusterNodes] = useState<ClusterNode[]>([]);
   const [coordinator, setCoordinator] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -141,11 +143,18 @@ export function LaunchPage({
       if (!active) return;
       setConfig(nextConfig);
       setResubmitOf(previousRun);
-      const nextHealthyIds = new Set(cluster.nodes.filter((node) => node.healthy).map((node) => node.id));
+      // Nodes this GUI may use: up, and sharing or on this machine.
+      const nextHealthyIds = usableIds(cluster.nodes);
       setHealthyIds(nextHealthyIds);
+      setClusterNodes(cluster.nodes);
       // A resubmission avoids the original coordinator, which is presumed lost.
-      const candidates = cluster.nodes.filter((node) => node.healthy && node.id !== previousRun?.coordinator);
-      const initialCoordinator = candidates[0]?.id ?? cluster.nodes.find((node) => node.healthy)?.id ?? nextConfig.peers[0]?.id ?? "";
+      // Otherwise this machine's own node coordinates by default.
+      const all = cluster.nodes.map((node) => ({ id: node.id, healthy: nextHealthyIds.has(node.id) }));
+      const candidates = all.filter((node) => node.healthy && node.id !== previousRun?.coordinator);
+      const initialCoordinator = preferredNode(candidates, nextConfig.local_nodes)
+        || preferredNode(all, nextConfig.local_nodes)
+        || nextConfig.peers[0]?.id
+        || "";
       setCoordinator(initialCoordinator);
       const params: RunParameters = previousRun ? { ...previousRun.params } : {
         ...nextConfig.defaults,
@@ -224,11 +233,11 @@ export function LaunchPage({
   }
 
   const theoretical = validation.theoretical;
-  const pool = config.peers.map((peer) => ({ id: peer.id, healthy: healthyIds.has(peer.id) }));
+  const pool = pickerNodes(config.peers, clusterNodes);
   const coordinatorPicker = (
     <section className="form-section">
       <h2>Who coordinates</h2>
-      <p className="form-section-note">The node in charge keeps the batch's state and hands replications to every healthy node, itself included. {healthyIds.size} of {config.peers.length} are healthy.</p>
+      <p className="form-section-note">The node in charge keeps the batch's state and hands replications to every node that is up and sharing, itself included. {healthyIds.size} of {config.peers.length} are available.</p>
       <NodePicker name="coordinator" label="Coordinator" pool={pool} value={coordinator} onChange={setCoordinator} />
     </section>
   );

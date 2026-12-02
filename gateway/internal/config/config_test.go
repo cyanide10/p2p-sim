@@ -108,6 +108,15 @@ func TestLoadSettings(t *testing.T) {
 	if s.Listen != ":9000" || s.NodeTimeout != 2*time.Second || s.HistoryLimit != 7 || s.LogLevel != slog.LevelDebug {
 		t.Fatalf("unexpected settings %+v", s)
 	}
+	env = map[string]string{"GATEWAY_LOCAL_NODES": " node-2 , ,node-3", "NODE_ADMIN_TOKEN": "a", "POOL_TOKEN": "p"}
+	s, err = LoadSettings(func(k string) string { return env[k] })
+	if err != nil || len(s.LocalNodes) != 2 || s.LocalNodes[0] != "node-2" || s.LocalNodes[1] != "node-3" || s.AdminToken != "a" {
+		t.Fatalf("local nodes: %+v err=%v", s, err)
+	}
+	env["NODE_ADMIN_TOKEN"] = "p"
+	if _, err = LoadSettings(func(k string) string { return env[k] }); err == nil || !strings.Contains(err.Error(), "NODE_ADMIN_TOKEN") {
+		t.Fatalf("admin token equal to pool token: got %v", err)
+	}
 	env = map[string]string{"HISTORY_LIMIT": "0", "NODE_REQUEST_TIMEOUT": "soon"}
 	_, err = LoadSettings(func(k string) string { return env[k] })
 	if err == nil || !strings.Contains(err.Error(), "HISTORY_LIMIT") || !strings.Contains(err.Error(), "NODE_REQUEST_TIMEOUT") {

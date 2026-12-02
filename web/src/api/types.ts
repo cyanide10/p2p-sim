@@ -39,8 +39,12 @@ export interface GatewayConfig {
   defaults: RunDefaults;
   peers: Peer[];
   gateway_version: string;
+  /** Nodes on the machine this GUI runs on; older gateways omit it. */
+  local_nodes?: string[];
   features?: {
     task_grid?: boolean;
+    /** The gateway can switch its local nodes' sharing (it has their admin token). */
+    sharing_control?: boolean;
   };
 }
 
@@ -72,6 +76,13 @@ export interface ClusterNode {
   observer_id: string | null;
   latency_ms: number | null;
   peers_seen: Record<string, boolean | null>;
+  /**
+   * Whether the node takes work from other machines. False: its owner switched
+   * sharing off. Null or missing: down, or a node that predates the switch.
+   */
+  sharing?: boolean | null;
+  /** On the machine this GUI runs on: its sharing can be switched from here. */
+  local?: boolean;
   /** Null when the node is down or does not report usage. */
   resources?: NodeResources | null;
   error?: string;

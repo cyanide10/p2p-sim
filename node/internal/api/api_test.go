@@ -59,7 +59,7 @@ func newServerWithSlot(t *testing.T, exec TaskExecutor, slot *dispatch.Coordinat
 		Logger: logger,
 	}
 	m := batch.NewManager(context.Background(), d, list, "p1", config.Default().Defaults, slot, time.Minute, logger)
-	srv := httptest.NewServer(NewHandler(m, "p1", list, fakeClient{}, exec, logger))
+	srv := httptest.NewServer(NewHandler(m, "p1", list, fakeClient{}, exec, nil, logger))
 	t.Cleanup(srv.Close)
 	return srv
 }

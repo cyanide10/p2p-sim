@@ -14,7 +14,7 @@ interface Props {
   onSeed: (value: number) => void;
   node: string;
   onNode: (value: string) => void;
-  pool: Array<{ id: string; healthy: boolean }>;
+  pool: Array<{ id: string; healthy: boolean; sharing?: boolean | null; local?: boolean }>;
   parts: number;
   onParts: (value: number) => void;
   baseline: boolean;

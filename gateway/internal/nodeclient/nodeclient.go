@@ -67,7 +67,12 @@ type Client struct {
 	stream  *http.Client // no overall deadline: live streams last minutes
 	timeout time.Duration
 	token   string // pool token sent to nodes; empty sends none
+	admin   string // admin token for this machine's nodes; empty sends none
+	isLocal func(base string) bool
 }
+
+// AdminHeader carries a node's admin token (NODE_ADMIN_TOKEN).
+const AdminHeader = "X-Node-Admin"
 
 // WithPoolToken makes every node call carry "Authorization: Bearer <token>",
 // matching the nodes' POOL_TOKEN.
@@ -76,10 +81,44 @@ func (c *Client) WithPoolToken(token string) *Client {
 	return c
 }
 
+// WithAdminToken sends token in AdminHeader on calls to nodes for which
+// isLocal(base URL) is true: the nodes on this machine. That lets this
+// gateway switch their sharing and start work on them while they are not
+// sharing. Other machines' nodes never see the token.
+func (c *Client) WithAdminToken(token string, isLocal func(base string) bool) *Client {
+	c.admin, c.isLocal = token, isLocal
+	return c
+}
+
 func (c *Client) authorize(req *http.Request) {
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
+	if c.admin != "" && c.isLocal != nil && c.isLocal(req.URL.Scheme+"://"+req.URL.Host) {
+		req.Header.Set(AdminHeader, c.admin)
+	}
+}
+
+// Sharing is a node's GET/PUT /sharing body.
+type Sharing struct {
+	Sharing      bool   `json:"sharing"`
+	Controllable bool   `json:"controllable"`
+	ChangedAt    string `json:"changed_at,omitempty"`
+}
+
+// SetSharing switches a node's sharing on or off. The node accepts it only
+// with its admin token, so base must be one of this machine's nodes.
+func (c *Client) SetSharing(ctx context.Context, base string, enabled bool) (Sharing, error) {
+	var out Sharing
+	payload, err := json.Marshal(map[string]bool{"sharing": enabled})
+	if err != nil {
+		return out, err
+	}
+	body, err := c.do(ctx, http.MethodPut, base+"/sharing", payload)
+	if err == nil {
+		err = decode(body, &out)
+	}
+	return out, err
 }
 
 func New(timeout time.Duration) *Client {
@@ -159,6 +198,8 @@ type Health struct {
 	Status string `json:"status"`
 	NodeID string `json:"node_id"`
 	Peers  int    `json:"peers"`
+	// Sharing is nil from nodes that predate the sharing switch (they share).
+	Sharing *bool `json:"sharing"`
 }
 
 type PeerView struct {
@@ -168,6 +209,7 @@ type PeerView struct {
 		URL     string `json:"url"`
 		Self    bool   `json:"self"`
 		Healthy bool   `json:"healthy"`
+		Sharing *bool  `json:"sharing,omitempty"`
 		Error   string `json:"error,omitempty"`
 	} `json:"peers"`
 }

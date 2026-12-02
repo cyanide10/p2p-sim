@@ -52,18 +52,27 @@ type startedBody struct {
 
 type peerHealth struct {
 	peers.Peer
-	Self    bool   `json:"self"`
-	Healthy bool   `json:"healthy"`
+	Self    bool `json:"self"`
+	Healthy bool `json:"healthy"`
+	// Sharing is false for a healthy node whose owner switched off sharing:
+	// it is up but takes no work from other machines.
+	Sharing bool   `json:"sharing"`
 	Error   string `json:"error,omitempty"`
 }
 
 // NewHandler wires the node routes listed in the package documentation.
+// sharing reports whether this node shares its compute; nil means always.
 func NewHandler(m *batch.Manager, nodeID string, peerList []peers.Peer, client dispatch.PeerClient,
-	exec TaskExecutor, logger *slog.Logger) http.Handler {
+	exec TaskExecutor, sharing func() bool, logger *slog.Logger) http.Handler {
+	if sharing == nil {
+		sharing = func() bool { return true }
+	}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "node_id": nodeID, "peers": len(peerList)})
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status": "ok", "node_id": nodeID, "peers": len(peerList), "sharing": sharing(),
+		})
 	})
 
 	mux.HandleFunc("GET /peers", func(w http.ResponseWriter, r *http.Request) {
@@ -73,9 +82,18 @@ func NewHandler(m *batch.Manager, nodeID string, peerList []peers.Peer, client d
 			wg.Add(1)
 			go func(i int, p peers.Peer) {
 				defer wg.Done()
-				out[i] = peerHealth{Peer: p, Self: p.ID == nodeID, Healthy: true}
-				if err := client.Health(r.Context(), p); err != nil {
-					out[i].Healthy, out[i].Error = false, err.Error()
+				out[i] = peerHealth{Peer: p, Self: p.ID == nodeID, Healthy: true, Sharing: true}
+				if p.ID == nodeID {
+					// The routing client treats self as always healthy.
+					out[i].Sharing = sharing()
+					return
+				}
+				err := client.Health(r.Context(), p)
+				switch {
+				case errors.Is(err, task.ErrNotSharing):
+					out[i].Sharing = false
+				case err != nil:
+					out[i].Healthy, out[i].Sharing, out[i].Error = false, false, err.Error()
 				}
 			}(i, p)
 		}

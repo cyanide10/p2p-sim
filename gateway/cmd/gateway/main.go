@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
@@ -59,7 +60,13 @@ func run(settings config.Settings, log *slog.Logger) error {
 	}
 	defer db.Close()
 
-	nodes := nodeclient.New(settings.NodeTimeout).WithPoolToken(settings.PoolToken)
+	nodes := nodeclient.New(settings.NodeTimeout).WithPoolToken(settings.PoolToken).
+		WithAdminToken(settings.AdminToken, localBase(peers, settings.LocalNodes))
+	for _, id := range settings.LocalNodes {
+		if _, ok := peers.Lookup(id); !ok {
+			log.Warn("GATEWAY_LOCAL_NODES names a node that is not in the peer list", "node", id)
+		}
+	}
 	manager := runs.New(runs.Options{
 		Store: db, Nodes: nodes, Peers: peers, Defaults: defaults,
 		PollInterval: settings.PollInterval, LostAfter: settings.LostAfter,
@@ -74,6 +81,7 @@ func run(settings config.Settings, log *slog.Logger) error {
 		Handler: server.Handler(server.Options{
 			Peers: peers, Nodes: nodes, Runs: manager, Defaults: defaults,
 			Token: settings.Token, AllowedHosts: settings.AllowedHosts,
+			LocalNodes: settings.LocalNodes, SharingControl: settings.AdminToken != "",
 			Version: version, Static: webui.FS(), Log: log,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -104,6 +112,30 @@ func run(settings config.Settings, log *slog.Logger) error {
 		err = errors.Join(err, trackErr)
 	}
 	return err
+}
+
+// localBase reports whether a node base URL ("http://host:port") belongs to
+// one of this machine's nodes. It reads the peer list on each call, so edits
+// to the peers file apply without a restart.
+func localBase(peers *config.PeerSource, localIDs []string) func(string) bool {
+	local := map[string]bool{}
+	for _, id := range localIDs {
+		local[id] = true
+	}
+	return func(base string) bool {
+		if len(local) == 0 {
+			return false
+		}
+		for _, p := range peers.Peers() {
+			if !local[p.ID] {
+				continue
+			}
+			if u, err := url.Parse(p.URL); err == nil && u.Scheme+"://"+u.Host == base {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // probe checks the gateway's own /healthz over loopback.

@@ -90,6 +90,8 @@ docker compose -f docker-compose.yml -f docker-compose.web.yml up --build   # 3 
 - **Live batch:** progress polled from the coordinator. If the coordinator dies, the gateway marks the run `coordinator_lost` after 5 failed polls (about 5 s), shows the last snapshot, and offers a resubmit with the same base seed on another node.
 - **Report:** verdict, metrics with 95% CI against M/M/1 theory, tasks per node, distributed vs serial timing, and the serial-match check.
 
+- **Sharing switch:** on the Nodes page, *This machine* turns sharing on or off for the node(s) on the GUI's own machine. A node that is not sharing refuses new work from other machines, but runs started from its own GUI still spread over every node that is sharing. The node saves the setting, so it stays the same after a restart or with the GUI closed. Set `NODE_ADMIN_TOKEN` (shared only by that machine's node and gateway) and `GATEWAY_LOCAL_NODES` (for example `node-1,node-2,node-3` when one machine runs every node). For one node and GUI per machine over Tailscale, see [docs/tailscale-deployment.md](docs/tailscale-deployment.md).
+
 Settings: `GUI_PORT` / `GUI_BIND` (default `127.0.0.1:8090`); `GATEWAY_PEERS=peers.4.yaml` together with `docker-compose.node4.yml`. History lives in the `gateway-data` volume. `GATEWAY_TOKEN` protects `/api/*` for scripted clients, but the GUI cannot send a token yet, so leave it unset when using the GUI.
 
 **Without Docker:**
@@ -145,7 +147,8 @@ Threat campaigns (`sim/attacksim.py`, same CLI contract): `POST /attack/plan {sc
 | GET    | `/status` | Task counts for a batch this node coordinates (`?batch_id=`, default latest). |
 | GET    | `/report` | Mean, stddev and 95% CI per metric vs M/M/1 theory; verdict; tasks per node; distributed vs serial wall clock and speedup. |
 | GET    | `/peers`  | Health of every node in the peer list (`self` marks this node). |
-| GET    | `/health` | `{"status":"ok","node_id","peers"}` |
+| GET    | `/health` | `{"status":"ok","node_id","peers","sharing"}` |
+| GET/PUT | `/sharing` | Whether this node shares its compute with the pool. `PUT {"sharing": false}` needs the node's admin token in `X-Node-Admin`. While sharing is off, new work from callers without that token gets `423`. |
 | GET    | `/resources` | this node's CPU, memory, network, PIDs (as `docker stats` shows them) and simulation slots in use |
 | POST   | `/task`   | Node-to-node: run one replication. Returns `200` Result, `400 {"task_id","error"}` if the simulation failed, or `503` if the node is at `max_concurrent_tasks`. |
 

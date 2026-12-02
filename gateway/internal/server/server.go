@@ -49,9 +49,14 @@ type Options struct {
 	// AllowedHosts are extra DNS names the gateway may be reached by. IPs,
 	// localhost and *.ts.net are always allowed; see hostAllowed.
 	AllowedHosts []string
-	Version      string
-	Static       fs.FS // built GUI; may lack index.html
-	Log          *slog.Logger
+	// LocalNodes are the ids of the nodes on this machine; only their sharing
+	// can be switched here, and only when SharingControl is set (the gateway
+	// has their admin token).
+	LocalNodes     []string
+	SharingControl bool
+	Version        string
+	Static         fs.FS // built GUI; may lack index.html
+	Log            *slog.Logger
 }
 
 type Server struct {
@@ -82,6 +87,7 @@ func Handler(opts Options) http.Handler {
 	mux.HandleFunc("GET /api/runs/{id}/report", s.runReport)
 	mux.HandleFunc("GET /api/stream", s.stream)
 	mux.HandleFunc("POST /api/netstream", s.netStream)
+	mux.HandleFunc("POST /api/nodes/{id}/sharing", s.setSharing)
 	// Other methods on API paths fall through to static(), which answers 405.
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no such API endpoint")
@@ -99,9 +105,25 @@ func (s *Server) config(w http.ResponseWriter, r *http.Request) {
 		"defaults":        s.opts.Defaults,
 		"peers":           s.opts.Peers.Peers(),
 		"gateway_version": s.opts.Version,
+		// The nodes on this machine: the GUI picks one as the default
+		// coordinator and offers their sharing switch.
+		"local_nodes": s.localNodes(),
 		// Nodes expose aggregate counts only, so there is no per-task data.
-		"features": map[string]bool{"task_grid": false},
+		"features": map[string]bool{"task_grid": false, "sharing_control": s.opts.SharingControl},
 	})
+}
+
+func (s *Server) localNodes() []string {
+	return append([]string{}, s.opts.LocalNodes...)
+}
+
+func (s *Server) isLocal(id string) bool {
+	for _, local := range s.opts.LocalNodes {
+		if local == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
@@ -110,9 +132,50 @@ func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
 	if s.clusterAt.IsZero() || time.Since(s.clusterAt) >= clusterCacheFor {
 		// Not tied to this caller: others may be waiting for the same probe.
 		s.clusterSnap = aggregate.Cluster(context.WithoutCancel(r.Context()), s.opts.Nodes, s.opts.Peers.Peers(), clusterFanout)
+		for i := range s.clusterSnap.Nodes {
+			s.clusterSnap.Nodes[i].Local = s.isLocal(s.clusterSnap.Nodes[i].ID)
+		}
 		s.clusterAt = time.Now()
 	}
 	writeJSON(w, http.StatusOK, s.clusterSnap)
+}
+
+// setSharing switches whether one of this machine's nodes shares its compute
+// with the pool. Body: {"sharing": true|false}.
+func (s *Server) setSharing(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	peer, ok := s.opts.Peers.Lookup(id)
+	switch {
+	case !ok:
+		writeError(w, http.StatusNotFound, "unknown node "+id)
+		return
+	case !s.isLocal(id):
+		writeError(w, http.StatusForbidden, id+" is not on this machine; switch its sharing from its own GUI")
+		return
+	case !s.opts.SharingControl:
+		writeError(w, http.StatusForbidden, "sharing cannot be switched: set NODE_ADMIN_TOKEN for the gateway and its node")
+		return
+	}
+	var body struct {
+		Sharing *bool `json:"sharing"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.Sharing == nil {
+		writeError(w, http.StatusBadRequest, `body must be {"sharing": true|false}`)
+		return
+	}
+	state, err := s.opts.Nodes.SetSharing(r.Context(), peer.URL, *body.Sharing)
+	if err != nil {
+		s.writeErr(w, r, err)
+		return
+	}
+	// The next cluster view must show the new setting.
+	s.clusterMu.Lock()
+	s.clusterAt = time.Time{}
+	s.clusterMu.Unlock()
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "sharing": state.Sharing})
 }
 
 func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
@@ -332,7 +395,9 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 		})
 	case errors.As(err, &nodeErr):
 		switch {
-		case nodeErr.Kind == nodeclient.KindStatus && (nodeErr.Status == 400 || nodeErr.Status == 409 || nodeErr.Status == 503):
+		case nodeErr.Kind == nodeclient.KindStatus && (nodeErr.Status == 400 || nodeErr.Status == 409 ||
+			nodeErr.Status == http.StatusLocked || nodeErr.Status == 503):
+			// 423: that node's owner switched off sharing.
 			if nodeErr.Body != nil {
 				writeRaw(w, nodeErr.Status, nodeErr.Body)
 			} else {

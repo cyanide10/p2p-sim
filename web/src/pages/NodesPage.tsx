@@ -5,6 +5,7 @@ import { MOCK_SCENARIOS, type ClusterSnapshot, type GatewayConfig, type MockScen
 import { NodeResources } from "../components/NodeResources";
 import { EmptyState, LoadingState, Notice, PageHeading, SectionTitle } from "../components/PagePrimitives";
 import { PoolBoard, PoolLegend } from "../components/PoolBoard";
+import { SharingPanel } from "../components/SharingPanel";
 import { Fact, Facts, Lamp, Readout } from "../components/Signals";
 import { startPolling } from "../lib/poll";
 import { poolUsage, pushHistory, type CpuSeries } from "../lib/resources";
@@ -69,6 +70,8 @@ export function NodesPage({ scenario, mockEnabled }: { scenario: MockScenario; m
       return seen !== null && seen !== undefined && seen !== observed.healthy;
     }),
   );
+  const localNodes = nodes.filter((node) => node.local);
+  const notSharing = nodes.filter((node) => node.healthy && node.sharing === false).length;
   const healthyCount = nodes.filter((node) => node.healthy).length;
   const pool = poolUsage(nodes);
 
@@ -84,7 +87,7 @@ export function NodesPage({ scenario, mockEnabled }: { scenario: MockScenario; m
       <PageHeading
         id="nodes-heading"
         title="Nodes"
-        lede="Every node runs the same program and reads the same peer list. Whichever node receives a run coordinates it; all of them, itself included, do the work."
+        lede="Every node runs the same program and reads the same peer list. Whichever node receives a run coordinates it; every node that is sharing, itself included, does the work."
         actions={<>
           {mockEnabled && import.meta.env.DEV && (
             <label className="inline-select">
@@ -122,6 +125,7 @@ export function NodesPage({ scenario, mockEnabled }: { scenario: MockScenario; m
               <dl className="board instrument-panel" aria-live="polite">
                 <Readout label="Nodes healthy" value={`${healthyCount}/${nodes.length}`} tone={healthyCount === nodes.length ? "clear" : healthyCount === 0 ? "danger" : "caution"} />
                 {pool.reporting > 0 && <Readout label="Simulation slots busy" value={`${pool.slotsInUse}/${pool.slotsTotal}`} tone={pool.slotsInUse > 0 ? "active" : undefined} />}
+                {notSharing > 0 && <Readout label="Not sharing" value={`${notSharing}`} unit={notSharing === 1 ? "node keeps its compute" : "nodes keep their compute"} tone="caution" />}
                 {pool.reporting > 0 && pool.cpuPercent !== null && <Readout label="Pool CPU" value={pool.cpuPercent.toFixed(0)} unit={`%, ${pool.coresUsed.toFixed(1)} of ${Math.round(pool.cores)} cores`} />}
               </dl>
               <Facts>
@@ -132,6 +136,8 @@ export function NodesPage({ scenario, mockEnabled }: { scenario: MockScenario; m
             </div>
           </div>
 
+          <SharingPanel api={client} nodes={localNodes} controllable={config?.features?.sharing_control === true} onChanged={() => setRefreshKey((value) => value + 1)} />
+
           <SectionTitle title="Each node" note="As the gateway sees it right now" />
           <ul className="node-ledger">
             {nodes.map((node) => (
@@ -139,6 +145,8 @@ export function NodesPage({ scenario, mockEnabled }: { scenario: MockScenario; m
                 <div className="node-entry-head">
                   <Lamp tone={node.healthy ? "clear" : "danger"} />
                   <strong>{node.id}</strong>
+                  {node.local && <span className="node-tag">This machine</span>}
+                  {node.healthy && node.sharing === false && <span className="node-tag node-tag--caution">Not sharing</span>}
                   <span className="node-entry-url">{node.url}</span>
                   <span className="node-entry-latency">{node.healthy ? (node.latency_ms === null ? "" : `${node.latency_ms} ms`) : "Unreachable"}</span>
                 </div>

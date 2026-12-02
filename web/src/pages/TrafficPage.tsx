@@ -7,6 +7,7 @@ import { LineChart } from "../components/charts/LineChart";
 import { ProgressBar, StateBadge, type BadgeTone } from "../components/RunBits";
 import { ChartLegend } from "./NetworkReport";
 import { lastAtOrBefore, nearestIndex, niceScale, seriesSummary, timeTicks } from "../lib/chart";
+import { pickerNodes, preferredNode, type PickerNode } from "../lib/sharing";
 import type { MockScenario } from "../api/types";
 import {
   applyEvents, initialTraffic, pruneLeaving, validateTraffic,
@@ -218,7 +219,7 @@ const DelayChart = memo(function DelayChart({ delays, mean, duration, theoryW }:
 
 export function TrafficPage({ scenario, mockEnabled, query }: { scenario: MockScenario; mockEnabled: boolean; query?: URLSearchParams }) {
   const api = useMemo(() => createApiClient(scenario), [scenario]);
-  const [nodes, setNodes] = useState<Array<{ id: string; healthy: boolean }>>([]);
+  const [nodes, setNodes] = useState<PickerNode[]>([]);
   const [node, setNode] = useState("");
   // ?lambda=&mu=&seed= prefill the controls (from a Queue batch or a Home example).
   const [draft, setDraft] = useState<Draft>(() => ({
@@ -244,10 +245,9 @@ export function TrafficPage({ scenario, mockEnabled, query }: { scenario: MockSc
     let active = true;
     Promise.all([api.getConfig(), api.getCluster()]).then(([config, cluster]) => {
       if (!active) return;
-      const healthy = new Set(cluster.nodes.filter((n) => n.healthy).map((n) => n.id));
-      const list = config.peers.map((p) => ({ id: p.id, healthy: healthy.has(p.id) }));
+      const list = pickerNodes(config.peers, cluster.nodes);
       setNodes(list);
-      setNode((current) => current || list.find((n) => n.healthy)?.id || list[0]?.id || "");
+      setNode((current) => current || preferredNode(list, config.local_nodes));
     }).catch((cause: unknown) => active && setLoadError(cause instanceof Error ? cause.message : "Unable to load nodes."));
     return () => { active = false; };
   }, [api]);

@@ -11,6 +11,10 @@
 //	PEERS_CONFIG  static peer list shared by all nodes (default "/app/config/peers.yaml")
 //	NODE_CONFIG   optional YAML: timeouts, retry policy, execution limits, run defaults
 //	LOG_LEVEL     debug | info | warn | error (default "info")
+//	POOL_TOKEN    shared secret required on node calls (except GET /health)
+//	NODE_ADMIN_TOKEN    secret only this machine's gateway knows; lets it switch
+//	              sharing on or off and start work while sharing is off
+//	SHARING_STATE_FILE  where the sharing setting is saved (default: memory only)
 //	LISTEN_ADDR, REQUEST_TIMEOUT, HEALTH_TIMEOUT, MAX_ATTEMPTS, BACKOFF_INITIAL,
 //	BACKOFF_MAX, PHASE_TIMEOUT, SIM_TIMEOUT, MAX_CONCURRENT_TASKS, PYTHON_BIN,
 //	SIM_SCRIPT    override individual settings
@@ -38,6 +42,7 @@ import (
 	"github.com/p2p-sim/node/internal/pdes"
 	"github.com/p2p-sim/node/internal/peers"
 	"github.com/p2p-sim/node/internal/resources"
+	"github.com/p2p-sim/node/internal/sharing"
 	"github.com/p2p-sim/node/internal/sim"
 	"github.com/p2p-sim/node/internal/worker"
 )
@@ -100,6 +105,21 @@ func run(logger *slog.Logger) error {
 	// POOL_TOKEN, when set, is required on every request but GET /health and
 	// sent on every call this node makes to its peers.
 	poolToken := os.Getenv("POOL_TOKEN")
+
+	// Whether this node shares its compute with the pool (see package
+	// sharing). Saved in SHARING_STATE_FILE so it survives restarts; only a
+	// caller with NODE_ADMIN_TOKEN (this machine's gateway) may change it.
+	adminToken := os.Getenv("NODE_ADMIN_TOKEN")
+	if adminToken != "" && adminToken == poolToken {
+		return errors.New("NODE_ADMIN_TOKEN must differ from POOL_TOKEN: every machine in the pool knows the pool token")
+	}
+	share, err := sharing.Load(os.Getenv("SHARING_STATE_FILE"))
+	if err != nil {
+		return err
+	}
+	if enabled, _ := share.Snapshot(); !enabled {
+		logger.Info("sharing is off: refusing new work from other machines until it is switched back on")
+	}
 	remote := dispatch.NewHTTPClient(cfg.RequestTimeout, cfg.HealthTimeout)
 	remote.HTTP.Transport = guard.Transport{Token: poolToken}
 
@@ -164,7 +184,7 @@ func run(logger *slog.Logger) error {
 	routes.Handle("/", pdes.NewHandlerWithOptions(attackHost, attackManager,
 		pdes.NewHandler(pdesHost, pdesManager,
 			api.NetworkHandler(netManager, netsim, streams, nodeID, logger,
-				api.NewHandler(manager, nodeID, peerList, client, executor, logger))),
+				api.NewHandler(manager, nodeID, peerList, client, executor, share.Enabled, logger))),
 		attackOpts))
 	peerURLs := make([]string, len(peerList))
 	for i, p := range peerList {
@@ -175,7 +195,7 @@ func run(logger *slog.Logger) error {
 		// NODE_ALLOWED_HOSTS adds DNS names this node may be reached by,
 		// beyond the peer list, localhost, IPs and *.ts.net.
 		Hosts: append(guard.HostsFromURLs(peerURLs), guard.SplitList(os.Getenv("NODE_ALLOWED_HOSTS"))...),
-	}, routes)
+	}, sharing.Gate(share, adminToken, routes))
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           handler,

@@ -18,8 +18,10 @@ services:
       - /tmp:size=16m
     pids_limit: 128
     mem_limit: 768m
+    restart: unless-stopped
     volumes:
       - ./config:/app/config:ro
+      - node-4-state:/data
     ports:
       - "${NODE_BIND:-127.0.0.1}:${NODE_4_PORT:-8084}:8000"
     environment:
@@ -28,6 +30,8 @@ services:
       NODE_ID: node-4
       POOL_TOKEN: "${POOL_TOKEN:-}"
       NODE_ALLOWED_HOSTS: "${NODE_ALLOWED_HOSTS:-}"
+      NODE_ADMIN_TOKEN: "${NODE_ADMIN_TOKEN:-}"
+      SHARING_STATE_FILE: /data/sharing.json
 
   # Membership is symmetric: existing nodes must learn about node-4 too.
   node-1:
@@ -39,3 +43,6 @@ services:
   node-3:
     environment:
       PEERS_CONFIG: /app/config/peers.4.yaml
+
+volumes:
+  node-4-state:

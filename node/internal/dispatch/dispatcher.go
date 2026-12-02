@@ -99,6 +99,10 @@ func (d *Dispatcher) worker(ctx context.Context, p peers.Peer, queue chan Task, 
 				return
 			}
 			if err := d.Client.Health(ctx, p); err != nil {
+				if errors.Is(err, task.ErrNotSharing) {
+					log.Info("peer stopped sharing, no more tasks for it in this run")
+					return
+				}
 				streak++
 				log.Debug("peer still unhealthy", "error", err, "streak", streak)
 				continue
@@ -126,6 +130,16 @@ func (d *Dispatcher) worker(ctx context.Context, p peers.Peer, queue chan Task, 
 		if err != nil {
 			if ctx.Err() != nil {
 				tr.release(t.TaskID)
+				return
+			}
+			if errors.Is(err, task.ErrNotSharing) {
+				// The owner switched sharing off. Nothing ran, so this is not an
+				// attempt: hand the task to the other peers and stop using this
+				// one for the rest of the run. The coordinator runs its own tasks
+				// in-process, so at least one worker always remains.
+				tr.release(t.TaskID)
+				queue <- t
+				tlog.Info("peer is not sharing, requeueing and dropping it from this run")
 				return
 			}
 			streak++
