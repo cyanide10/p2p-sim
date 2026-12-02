@@ -6,6 +6,7 @@ import { Notice } from "./PagePrimitives";
 import { StateBadge, type BadgeTone } from "./RunBits";
 import { TopologyCanvas } from "./TopologyCanvas";
 import { prefersReducedMotion, REDUCED_MOTION_STEP_MS } from "../lib/motion";
+import { isUsable, pickerNodes, preferredNode, type PickerNode } from "../lib/sharing";
 
 type Status = "idle" | "connecting" | "playing" | "paused" | "finished" | "error";
 
@@ -36,7 +37,7 @@ interface Props {
  */
 export function NetworkPlayer({ api, scenario, copies, autoPlay = false, defaultNode, leading }: Props) {
   const speeds = playbackSpeeds(scenario);
-  const [pool, setPool] = useState<Array<{ id: string; healthy: boolean }>>([]);
+  const [pool, setPool] = useState<PickerNode[]>([]);
   const [node, setNode] = useState(defaultNode ?? "");
   const [copy, setCopy] = useState(0);
   const [speed, setSpeed] = useState(() => (speeds.includes(1) ? 1 : speeds[speeds.length - 1]));
@@ -55,10 +56,14 @@ export function NetworkPlayer({ api, scenario, copies, autoPlay = false, default
     let active = true;
     Promise.all([api.getConfig(), api.getCluster()]).then(([config, cluster]) => {
       if (!active) return;
-      const healthy = new Set(cluster.nodes.filter((n) => n.healthy).map((n) => n.id));
-      const list = config.peers.map((p) => ({ id: p.id, healthy: healthy.has(p.id) }));
+      // A machine whose owner switched sharing off refuses live streams from
+      // this GUI, so only usable nodes can be picked.
+      const list = pickerNodes(config.peers, cluster.nodes);
       setPool(list);
-      setNode((current) => (current && healthy.has(current) ? current : list.find((n) => n.healthy)?.id ?? list[0]?.id ?? ""));
+      setNode((current) => {
+        const kept = list.find((n) => n.id === current);
+        return kept && isUsable(kept) ? current : preferredNode(list, config.local_nodes);
+      });
     }).catch(() => undefined);
     return () => { active = false; };
   }, [api]);
@@ -149,7 +154,7 @@ export function NetworkPlayer({ api, scenario, copies, autoPlay = false, default
           </select></label>}
         <label className="inline-select"><span>On</span>
           <select value={node} onChange={(e) => { setNode(e.target.value); if (running) play(live.clock, { node: e.target.value }); }}>
-            {pool.map((n) => <option key={n.id} value={n.id} disabled={!n.healthy}>{n.id}{n.healthy ? "" : " (down)"}</option>)}
+            {pool.map((n) => <option key={n.id} value={n.id} disabled={!isUsable(n)}>{n.id}{!n.healthy ? " (down)" : isUsable(n) ? "" : " (not sharing)"}</option>)}
           </select></label>
       </div>
       {live.error && <Notice kind="error">{live.error}</Notice>}
