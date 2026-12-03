@@ -20,6 +20,12 @@ type Node struct {
 	ObserverID *string         `json:"observer_id"`
 	LatencyMS  *float64        `json:"latency_ms"`
 	PeersSeen  map[string]bool `json:"peers_seen"`
+	// Sharing is whether the node takes work from other machines; null when
+	// the node is down or predates the sharing switch.
+	Sharing *bool `json:"sharing"`
+	// Local marks the nodes on this gateway's machine (GATEWAY_LOCAL_NODES),
+	// whose sharing this gateway can switch. Set by the server.
+	Local bool `json:"local"`
 	// Resources is the node's GET /resources body, or null when the node did
 	// not provide one (an older node, or the call failed).
 	Resources json.RawMessage `json:"resources"`
@@ -56,11 +62,12 @@ func Cluster(ctx context.Context, client *nodeclient.Client, peers []config.Peer
 func probe(ctx context.Context, client *nodeclient.Client, peer config.Peer) (node Node) {
 	node = Node{ID: peer.ID, URL: peer.URL, PeersSeen: map[string]bool{}}
 	start := time.Now()
-	_, err := client.Health(ctx, peer.URL)
+	health, err := client.Health(ctx, peer.URL)
 	if err != nil {
 		node.Error = err.Error()
 		return node
 	}
+	node.Sharing = health.Sharing
 	latency := math.Round(float64(time.Since(start).Microseconds())/100) / 10
 	node.Healthy = true
 	node.LatencyMS = &latency

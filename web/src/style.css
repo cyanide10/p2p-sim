@@ -465,7 +465,7 @@ button:disabled { cursor: not-allowed; }
 
 .check-row { display: flex; align-items: flex-start; gap: var(--s-3); cursor: pointer; }
 .check-row input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--ink); flex: none; }
-.check-row span { display: flex; flex-direction: column; gap: 2px; font-size: var(--t-14); }
+.check-row > span { display: flex; flex-direction: column; gap: 2px; font-size: var(--t-14); }
 .check-row small { color: var(--ink-3); font-size: var(--t-14); }
 .check-row--inline { align-items: center; }
 .check-row--inline input { margin: 0; }
@@ -933,6 +933,15 @@ button:disabled { cursor: not-allowed; }
 .node-entry.is-down .node-entry-latency { color: var(--danger-ink); }
 .node-entry-warn { font-size: var(--t-14); color: var(--caution-ink); }
 .node-entry-error { font-size: var(--t-14); color: var(--danger-ink); font-family: var(--mono); }
+.node-tag { font-size: var(--t-12); font-weight: 700; padding: 1px 8px; border-radius: 9px; border: 1px solid var(--rule-strong); color: var(--ink-2); }
+.node-tag--caution { border-color: transparent; color: var(--caution-ink); background: var(--caution-wash); }
+
+/* This machine's sharing switch (Nodes page). */
+.sharing-panel { display: flex; flex-direction: column; gap: var(--s-3); margin: var(--s-5) 0; padding: var(--s-4); border: 1px solid var(--rule); border-radius: 6px; background: var(--face); }
+.sharing-title { font-size: var(--t-16); font-weight: 750; }
+.sharing-list { display: flex; flex-direction: column; gap: var(--s-3); }
+.sharing-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); flex-wrap: wrap; }
+.sharing-switch { flex: 1; min-width: 16rem; }
 
 .node-usage { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--s-3) var(--s-5); padding-left: calc(10px + var(--s-3)); }
 .usage-meter, .usage-fact { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

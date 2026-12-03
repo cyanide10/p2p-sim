@@ -35,6 +35,8 @@ type Node struct {
 	streamQueries   []string
 	pdesFailure     bool
 	noResources     bool
+	notSharing      bool
+	adminToken      string // required in X-Node-Admin on PUT /sharing; empty refuses it
 }
 
 type batch struct {
@@ -105,6 +107,12 @@ func (n *Node) SetSees(peerID string, healthy bool) {
 }
 
 // SetStreamBusy makes GET /stream answer 503.
+// SetAdminToken makes PUT /sharing accept this admin token.
+func (n *Node) SetAdminToken(token string) { n.mu.Lock(); n.adminToken = token; n.mu.Unlock() }
+
+// Sharing reports whether the node currently shares its compute.
+func (n *Node) Sharing() bool { n.mu.Lock(); defer n.mu.Unlock(); return !n.notSharing }
+
 func (n *Node) SetStreamBusy(busy bool) { n.mu.Lock(); n.streamBusy = busy; n.mu.Unlock() }
 
 // StreamQueries returns the raw query strings of GET /stream requests.
@@ -146,7 +154,9 @@ func (n *Node) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/health":
-		write(w, 200, map[string]any{"status": "ok", "node_id": n.ID, "peers": len(n.peersSeen())})
+		write(w, 200, map[string]any{"status": "ok", "node_id": n.ID, "peers": len(n.peersSeen()), "sharing": n.Sharing()})
+	case r.Method == http.MethodPut && r.URL.Path == "/sharing":
+		n.setSharing(w, r)
 	case r.Method == http.MethodGet && r.URL.Path == "/peers":
 		write(w, 200, map[string]any{"node_id": n.ID, "peers": n.peersSeen()})
 	case r.Method == http.MethodGet && r.URL.Path == "/resources":
@@ -450,4 +460,25 @@ func write(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
+}
+
+func (n *Node) setSharing(w http.ResponseWriter, r *http.Request) {
+	n.mu.Lock()
+	token := n.adminToken
+	n.mu.Unlock()
+	if token == "" || r.Header.Get("X-Node-Admin") != token {
+		write(w, http.StatusForbidden, map[string]string{"error": "only this machine's gateway can change sharing"})
+		return
+	}
+	var body struct {
+		Sharing *bool `json:"sharing"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Sharing == nil {
+		write(w, http.StatusBadRequest, map[string]string{"error": "bad body"})
+		return
+	}
+	n.mu.Lock()
+	n.notSharing = !*body.Sharing
+	n.mu.Unlock()
+	write(w, http.StatusOK, map[string]any{"sharing": *body.Sharing, "controllable": true})
 }

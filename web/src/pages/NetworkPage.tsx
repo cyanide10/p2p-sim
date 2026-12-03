@@ -13,6 +13,7 @@ import {
   SAMPLES, toWire, type Flow, type FlowPattern, type GridOptions, type Scenario,
 } from "../lib/network";
 import { loadSavedNetwork, saveNetworkScenario } from "../lib/networkStorage";
+import { isUsable, pickerNodes, preferredNode, usableIds, type PickerNode } from "../lib/sharing";
 
 const UNDO_LIMIT = 100;
 
@@ -103,7 +104,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
   const [tool, setTool] = useState<Tool>("select");
   const [selected, setSelected] = useState<Selection>(null);
   const [pendingLink, setPendingLink] = useState<string | null>(null);
-  const [pool, setPool] = useState<Array<{ id: string; healthy: boolean }>>([]);
+  const [pool, setPool] = useState<PickerNode[]>([]);
   const [liveNode, setLiveNode] = useState("");
   const [coordinator, setCoordinator] = useState("");
   const [copies, setCopies] = useState(30);
@@ -140,11 +141,12 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
     let active = true;
     Promise.all([api.getConfig(), api.getCluster()]).then(([config, cluster]) => {
       if (!active) return;
-      const healthy = new Set(cluster.nodes.filter((n) => n.healthy).map((n) => n.id));
-      const list = config.peers.map((p) => ({ id: p.id, healthy: healthy.has(p.id) }));
+      // Usable: up, and sharing or on this machine.
+      const healthy = usableIds(cluster.nodes);
+      const list = pickerNodes(config.peers, cluster.nodes);
       setPool(list);
       setParts(Math.max(1, Math.min(healthy.size, sc.nodes.filter((node) => node.kind === "router").length || 1)));
-      const first = list.find((n) => n.healthy)?.id ?? list[0]?.id ?? "";
+      const first = preferredNode(list, config.local_nodes);
       setLiveNode((v) => v || first);
       setCoordinator((v) => v || first);
     }).catch(() => undefined);
@@ -156,7 +158,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
   const splitOnly = needsSplit(sc);
   const errors = checkScenario(sc, splitOnly ? "split" : "single");
   useEffect(() => { if (splitOnly) setRunMode("split"); }, [splitOnly]);
-  const maxParts = Math.min(pool.filter((node) => node.healthy).length, sc.nodes.filter((node) => node.kind === "router").length);
+  const maxParts = Math.min(pool.filter(isUsable).length, sc.nodes.filter((node) => node.kind === "router").length);
   const flowIndex = Object.fromEntries(sc.flows.map((f, i) => [f.id, i]));
   const hosts = sc.nodes.filter((n) => n.kind === "host");
 
@@ -258,7 +260,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
   const generate = () => {
     const generated = generateGridScenario({ ...grid, seed });
     confirmAndReplace(`a generated ${grid.topology} of ${generated.nodes.length} nodes`, `Generated a ${grid.topology} with ${generated.nodes.length} nodes and ${generated.flows.length} seeded flows.`, generated, () => {
-      setParts(Math.max(1, Math.min(pool.filter((node) => node.healthy).length, generated.nodes.filter((node) => node.kind === "router").length)));
+      setParts(Math.max(1, Math.min(pool.filter(isUsable).length, generated.nodes.filter((node) => node.kind === "router").length)));
     });
   };
 
@@ -266,7 +268,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
     const generated = generateRegionsScenario({ ...regionOptions, seed });
     confirmAndReplace(`a generated network of ${generated.nodes.length} nodes in ${regionOptions.regions} regions`,
       `Generated ${regionOptions.regions} regions with ${generated.nodes.length} hosts and routers and ${generated.flows.length} seeded flows.`, generated, () => {
-        setParts(Math.max(1, Math.min(pool.filter((node) => node.healthy).length, regionOptions.regions)));
+        setParts(Math.max(1, Math.min(pool.filter(isUsable).length, regionOptions.regions)));
       });
   };
 
@@ -375,7 +377,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
         coordinator={coordinator}
         onCoordinator={setCoordinator}
         maxParts={maxParts}
-        healthyCount={pool.filter((n) => n.healthy).length}
+        healthyCount={pool.filter(isUsable).length}
         partitionPlan={partitionPlan}
         planning={planning}
         submitting={submitting}

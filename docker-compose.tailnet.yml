@@ -1,11 +1,19 @@
 # Multi-machine deployment over Tailscale; see docs/tailscale-deployment.md.
 # Points the nodes at config/peers.tailnet.yaml (git-ignored, copied from
-# config/peers.tailnet.example.yaml). On each machine start only its own node:
+# config/peers.tailnet.example.yaml).
 #
-#   docker compose -f docker-compose.yml -f docker-compose.tailnet.yml up -d node-2
+# Every machine runs the whole project: its own node plus its own gateway/GUI.
+# Put the file list in that machine's .env once:
 #
-# and set NODE_BIND in that machine's .env. The gateway picks the same file
-# through GATEWAY_PEERS=peers.tailnet.yaml in .env.
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.tailnet.yml:docker-compose.web.yml
+#   COMPOSE_PATH_SEPARATOR=:
+#
+# then start only this machine's node and the gateway, e.g. on the node-2 machine:
+#
+#   docker compose up -d --build node-2 gateway
+#
+# The gateway reads the same peer list through GATEWAY_PEERS=peers.tailnet.yaml
+# in .env, and GATEWAY_LOCAL_NODES=node-2 tells it which node it may switch.
 services:
   node-1:
     environment:

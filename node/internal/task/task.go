@@ -64,3 +64,9 @@ type Result struct {
 // limit. Nothing was executed, so the task should be requeued without
 // charging a retry attempt.
 var ErrBusy = errors.New("node busy: concurrent task limit reached")
+
+// ErrNotSharing means a node refused work because its owner switched off
+// sharing. Nothing was executed; the coordinator should stop sending that
+// node work for this run and place the task elsewhere without charging an
+// attempt.
+var ErrNotSharing = errors.New("node is not sharing its compute")

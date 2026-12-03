@@ -33,6 +33,13 @@ type Settings struct {
 	PollInterval   time.Duration
 	LostAfter      int // consecutive status failures before coordinator_lost
 	MaxTrackers    int
+
+	// LocalNodes (GATEWAY_LOCAL_NODES) are the ids of the nodes on this
+	// machine. Only they get AdminToken, and only their sharing switch can be
+	// changed from this gateway.
+	LocalNodes []string
+	// AdminToken (NODE_ADMIN_TOKEN) is the local nodes' admin secret.
+	AdminToken string
 }
 
 // LoadSettings reads settings through getenv, applying defaults.
@@ -65,8 +72,17 @@ func LoadSettings(getenv func(string) string) (Settings, error) {
 			s.AllowedHosts = append(s.AllowedHosts, h)
 		}
 	}
+	for _, id := range strings.Split(getenv("GATEWAY_LOCAL_NODES"), ",") {
+		if id = strings.TrimSpace(id); id != "" {
+			s.LocalNodes = append(s.LocalNodes, id)
+		}
+	}
+	s.AdminToken = getenv("NODE_ADMIN_TOKEN")
 
 	var errs []error
+	if s.AdminToken != "" && s.AdminToken == s.PoolToken {
+		errs = append(errs, errors.New("NODE_ADMIN_TOKEN must differ from POOL_TOKEN: every machine in the pool knows the pool token"))
+	}
 	duration := func(key string, dst *time.Duration) {
 		if v := getenv(key); v != "" {
 			d, err := time.ParseDuration(v)

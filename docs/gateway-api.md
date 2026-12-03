@@ -36,9 +36,12 @@ Returns form defaults and configured gateway membership:
   },
   "peers": [{"id":"node-1","url":"http://127.0.0.1:8081"}],
   "gateway_version": "dev",
-  "features": {"task_grid": false}
+  "local_nodes": ["node-1"],
+  "features": {"task_grid": false, "sharing_control": true}
 }
 ```
+
+`local_nodes` are the nodes on the gateway's own machine (`GATEWAY_LOCAL_NODES`); the GUI preselects one as coordinator. `features.sharing_control` is true when the gateway holds their `NODE_ADMIN_TOKEN` and can switch their sharing.
 
 `base_seed` is a UI placeholder; the launch form offers an explicit random-seed action. The peer list is the gateway's configured view and does not prove that nodes have adopted the same membership.
 
@@ -70,9 +73,17 @@ Always returns `200`; individual node failures are represented in rows:
 }
 ```
 
+`sharing` is `false` for a node whose owner switched sharing off: it is up, but takes no new work from other machines (`null` when the node is down or predates the switch). `local` marks this machine's nodes.
+
 `observer_id` is the node that supplied the row's `/peers` view. `peers_seen` is based on that observer's own peer response; an absent key means unknown/not reported, while `false` means explicitly unhealthy. Include `error` on a row when its probe failed. Probe node endpoints concurrently with bounded concurrency and per-node timeouts. Measure `latency_ms` for the gateway's probe of that node.
 
 `resources` also carries `host_id` (identical for nodes on one machine, so pool totals are counted per machine) and `host_cores` (the machine's CPU count). `resources` is the node's own `GET /resources` body passed through unchanged, or `null` when the node is down, predates that endpoint or failed the call (the row stays healthy). With `scope: "container"` the figures are the node's cgroup v2 counters — what `docker stats` shows for that container, Python simulators included; `cpu.cores_used × 100` is docker's CPU %. With `scope: "host"` the node is not in a container and CPU, memory and network describe the whole machine. `cpu` and `net` are rates over the node's last 2-second sample and are `null` until it has two readings; `pids` is `null` in host scope. `slots` is simulations running out of `max_concurrent_tasks`.
+
+### `POST /api/nodes/{id}/sharing`
+
+Body `{"sharing": true|false}`. Switches whether one of this machine's nodes shares its compute with the pool, and returns `{"id","sharing"}`. The gateway forwards it as `PUT /sharing` with the node's admin token (`X-Node-Admin`). Errors: `404` unknown node, `403` a node of another machine or no `NODE_ADMIN_TOKEN`, `400` bad body. The node saves the setting, so it survives restarts.
+
+While a node is not sharing it answers `423` to new work from anyone without its admin token: `/task`, `/run`, `/netrun`, `/netstream`, `/pdesrun`, `/attackrun`, `GET /stream` and opening a partitioned-run worker. Runs it already serves keep going. The gateway passes `423` through when another machine's node is picked as coordinator or live-stream node.
 
 ### `POST /api/runs`
 

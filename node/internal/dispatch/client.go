@@ -41,10 +41,14 @@ func NewHTTPClient(requestTimeout, healthTimeout time.Duration) *HTTPClient {
 }
 
 // Unwrap lets errors.Is(err, task.ErrBusy) match a 503 from a node at its
-// concurrent-task limit.
+// concurrent-task limit, and errors.Is(err, task.ErrNotSharing) a 423 from a
+// node whose owner switched off sharing.
 func (e *PeerError) Unwrap() error {
-	if e.StatusCode == http.StatusServiceUnavailable {
+	switch e.StatusCode {
+	case http.StatusServiceUnavailable:
 		return task.ErrBusy
+	case http.StatusLocked:
+		return task.ErrNotSharing
 	}
 	return nil
 }
@@ -130,9 +134,17 @@ func (c *HTTPClient) Health(ctx context.Context, p peers.Peer) error {
 		return fmt.Errorf("health check of %s failed: %w", p.ID, err)
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBytes))
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("health check of %s returned HTTP %d", p.ID, resp.StatusCode)
+	}
+	// A node that is up but not sharing reports "sharing": false. Older nodes
+	// omit the field and always share.
+	var h struct {
+		Sharing *bool `json:"sharing"`
+	}
+	if json.Unmarshal(data, &h) == nil && h.Sharing != nil && !*h.Sharing {
+		return fmt.Errorf("%s: %w", p.ID, task.ErrNotSharing)
 	}
 	return nil
 }

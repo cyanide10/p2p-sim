@@ -74,6 +74,10 @@ function mockResources(id: string, index: number, busy: boolean, now: number): N
   };
 }
 
+// Sharing switches set from the mock GUI; node-1 plays this machine's node.
+const mockSharing = new Map<string, boolean>();
+const mockLocalNodes = ["node-1"];
+
 const basePeers = [
   { id: "node-1", url: "http://127.0.0.1:8081" },
   { id: "node-2", url: "http://127.0.0.1:8082" },
@@ -99,7 +103,8 @@ export class MockApiClient implements ApiClient {
       },
       peers,
       gateway_version: "mock",
-      features: { task_grid: true },
+      local_nodes: mockLocalNodes,
+      features: { task_grid: true, sharing_control: true },
     };
   }
 
@@ -133,11 +138,21 @@ export class MockApiClient implements ApiClient {
               ? false
               : true,
         ])),
+        sharing: healthy ? mockSharing.get(peer.id) ?? true : null,
+        local: mockLocalNodes.includes(peer.id),
         resources: healthy ? mockResources(peer.id, index, running.has(peer.id), now) : null,
         ...(!healthy ? { error: "Connection timed out" } : {}),
       };
     });
     return { nodes, updated_at: new Date().toISOString() };
+  }
+
+  async setSharing(nodeId: string, sharing: boolean): Promise<{ id: string; sharing: boolean }> {
+    if (!mockLocalNodes.includes(nodeId)) {
+      throw new ApiError(`${nodeId} is not on this machine; switch its sharing from its own GUI`, 403);
+    }
+    mockSharing.set(nodeId, sharing);
+    return { id: nodeId, sharing };
   }
 
   async createRun(coordinator: string, params: RunParameters): Promise<RunCreated> {

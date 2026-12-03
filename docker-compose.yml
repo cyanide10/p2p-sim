@@ -21,8 +21,9 @@ x-node: &node
     dockerfile: node/Dockerfile
   image: p2p-sim-node:latest
   mem_limit: 768m
-  volumes:
-    - ./config:/app/config:ro
+  # Come back after a reboot (once Docker and Tailscale are up) and keep
+  # serving the pool even when nobody has the GUI open.
+  restart: unless-stopped
   environment: &node-env
     PEERS_CONFIG: /app/config/peers.yaml
     NODE_CONFIG: /app/config/node.yaml
@@ -32,6 +33,13 @@ x-node: &node
     # Extra DNS names the nodes may be reached by (peers.yaml hosts, IPs,
     # localhost and *.ts.net are always allowed).
     NODE_ALLOWED_HOSTS: "${NODE_ALLOWED_HOSTS:-}"
+    # Secret shared only by this machine's node and gateway: lets the GUI
+    # switch sharing on or off. Must differ from POOL_TOKEN. Empty: the node
+    # always shares and the switch is unavailable.
+    NODE_ADMIN_TOKEN: "${NODE_ADMIN_TOKEN:-}"
+    # The sharing setting is saved here (a per-node volume), so it survives
+    # restarts.
+    SHARING_STATE_FILE: /data/sharing.json
 
 services:
   # The API is unauthenticated, so host ports are published on loopback only
@@ -39,6 +47,9 @@ services:
   node-1:
     <<: *node
     container_name: node-1
+    volumes:
+      - ./config:/app/config:ro
+      - node-1-state:/data
     ports:
       - "${NODE_BIND:-127.0.0.1}:${NODE_1_PORT:-8081}:8000"
     environment:
@@ -48,6 +59,9 @@ services:
   node-2:
     <<: *node
     container_name: node-2
+    volumes:
+      - ./config:/app/config:ro
+      - node-2-state:/data
     ports:
       - "${NODE_BIND:-127.0.0.1}:${NODE_2_PORT:-8082}:8000"
     environment:
@@ -57,6 +71,9 @@ services:
   node-3:
     <<: *node
     container_name: node-3
+    volumes:
+      - ./config:/app/config:ro
+      - node-3-state:/data
     ports:
       - "${NODE_BIND:-127.0.0.1}:${NODE_3_PORT:-8083}:8000"
     environment:
@@ -65,3 +82,8 @@ services:
 
   # A 4th node is added without code changes via docker-compose.node4.yml:
   #   docker compose -f docker-compose.yml -f docker-compose.node4.yml up --build
+
+volumes:
+  node-1-state:
+  node-2-state:
+  node-3-state:

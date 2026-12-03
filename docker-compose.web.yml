@@ -37,6 +37,12 @@ services:
       # Extra DNS names the GUI may be opened by (IPs, localhost and
       # *.ts.net are always allowed), e.g. "gateway.lab".
       GATEWAY_ALLOWED_HOSTS: "${GATEWAY_ALLOWED_HOSTS:-}"
+      # The node(s) on this machine, e.g. "node-2". Only they get
+      # NODE_ADMIN_TOKEN, and only their sharing can be switched from this
+      # GUI. On a single machine running all nodes: node-1,node-2,node-3.
+      GATEWAY_LOCAL_NODES: "${GATEWAY_LOCAL_NODES:-}"
+      NODE_ADMIN_TOKEN: "${NODE_ADMIN_TOKEN:-}"
+    restart: unless-stopped
     volumes:
       - ./config:/app/config:ro
       - gateway-data:/data

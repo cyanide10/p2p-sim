@@ -14,6 +14,7 @@ import {
   type AttackKind, type AttackRun,
 } from "../lib/attack";
 import { startPolling } from "../lib/poll";
+import { isUsable, pickerNodes, preferredNode, usableIds } from "../lib/sharing";
 
 export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario }) {
   const api = useMemo(() => createApiClient(mockScenario), [mockScenario]);
@@ -50,7 +51,7 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
   );
   const run = remoteRun ?? localRun;
   const effectiveParts = mode === "worker" ? 1 : parts;
-  const healthyCount = pool.filter((node) => node.healthy).length;
+  const healthyCount = pool.filter(isUsable).length;
   const maxParts = Math.max(1, healthyCount);
   // What the theatre shows once a pool result arrives, and (in the heading) where the next run goes.
   const executionLabel = mode === "local" ? "Local preview" : mode === "worker" ? `Computed on ${coordinator || "one node"}` : `Split across ${effectiveParts} nodes`;
@@ -64,10 +65,11 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
     let active = true;
     Promise.all([api.getConfig(), api.getCluster()]).then(([config, cluster]) => {
       if (!active) return;
-      const healthy = new Set(cluster.nodes.filter((node) => node.healthy).map((node) => node.id));
-      const list = config.peers.map((peer) => ({ id: peer.id, healthy: healthy.has(peer.id) }));
+      // Usable: up, and sharing or on this machine.
+      const healthy = usableIds(cluster.nodes);
+      const list = pickerNodes(config.peers, cluster.nodes);
       setPool(list);
-      setCoordinator((current) => current || list.find((node) => node.healthy)?.id || list[0]?.id || "");
+      setCoordinator((current) => current || preferredNode(list, config.local_nodes));
       if (healthy.size > 0 && !modeChosen.current) setMode("worker");
       setParts((current) => Math.max(1, Math.min(current, Math.max(1, healthy.size))));
     }).catch((cause: unknown) => {

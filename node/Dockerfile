@@ -23,7 +23,10 @@ COPY sim/requirements.txt .
 # removing them drops their CVEs (including vendored jaraco.context).
 RUN pip install --no-cache-dir -r requirements.txt \
  && pip uninstall -y setuptools wheel \
- && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin app
+ && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin app \
+ && mkdir /data && chown 10001:10001 /data
+# /data holds the sharing setting (SHARING_STATE_FILE). Owned by the runtime
+# user so a fresh named volume mounted there is writable.
 # Code stays root-owned and read-only to the runtime user.
 COPY sim/simulate.py sim/netsim.py sim/attacksim.py ./sim/
 COPY --from=builder /node-bin /app/node-bin
