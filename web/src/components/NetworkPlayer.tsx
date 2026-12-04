@@ -7,6 +7,9 @@ import { StateBadge, type BadgeTone } from "./RunBits";
 import { TopologyCanvas } from "./TopologyCanvas";
 import { prefersReducedMotion, REDUCED_MOTION_STEP_MS } from "../lib/motion";
 import { isUsable, pickerNodes, preferredNode, type PickerNode } from "../lib/sharing";
+import { Button } from "@/components/ui/button";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
 type Status = "idle" | "connecting" | "playing" | "paused" | "finished" | "error";
 
@@ -133,10 +136,10 @@ export function NetworkPlayer({ api, scenario, copies, autoPlay = false, default
       <div className="transport">
         {leading}
         {running
-          ? <button type="button" className="button button--primary transport-play" onClick={pause}><Pause size={14} fill="currentColor" aria-hidden="true" />Pause</button>
+          ? <Button type="button" className="transport-play" onClick={pause}><Pause size={14} fill="currentColor" aria-hidden="true" />Pause</Button>
           : status === "finished"
-            ? <button type="button" className="button button--primary transport-play" onClick={() => play(0)}><RotateCcw size={14} aria-hidden="true" />Replay</button>
-            : <button type="button" className="button button--primary transport-play" disabled={!node} onClick={() => play(status === "paused" ? live.clock : 0)}><Play size={14} fill="currentColor" aria-hidden="true" />{status === "paused" ? "Resume" : "Play"}</button>}
+            ? <Button type="button" className="transport-play" onClick={() => play(0)}><RotateCcw size={14} aria-hidden="true" />Replay</Button>
+            : <Button type="button" className="transport-play" disabled={!node} onClick={() => play(status === "paused" ? live.clock : 0)}><Play size={14} fill="currentColor" aria-hidden="true" />{status === "paused" ? "Resume" : "Play"}</Button>}
         <StateBadge label={status === "connecting" && live.clock > 0 ? "Seeking" : statusText[status]} tone={statusTone[status]} busy={status === "connecting"} />
         <label className="transport-scrub">
           <span className="sr-only">Simulated time</span>
@@ -145,17 +148,17 @@ export function NetworkPlayer({ api, scenario, copies, autoPlay = false, default
         </label>
         <span className="transport-time"><strong>{shownT.toFixed(1)}</strong> of {duration} s</span>
         <label className="inline-select"><span>Speed</span>
-          <select value={speed} onChange={(e) => { const v = Number(e.target.value); setSpeed(v); if (running) play(live.clock, { speed: v }); }}>
-            {speeds.map((v) => <option key={v} value={v}>{v}×</option>)}
-          </select></label>
+          <NativeSelect size="sm" value={speed} onChange={(e) => { const v = Number(e.target.value); setSpeed(v); if (running) play(live.clock, { speed: v }); }}>
+            {speeds.map((v) => <NativeSelectOption key={v} value={v}>{v}×</NativeSelectOption>)}
+          </NativeSelect></label>
         {copies.length > 1 && <label className="inline-select"><span>Copy</span>
-          <select value={copy} onChange={(e) => { const i = Number(e.target.value); setCopy(i); if (running || status === "finished" || status === "paused") play(0, { seed: copies[i].seed }); }}>
-            {copies.map((c, i) => <option key={c.seed} value={i}>{c.label}</option>)}
-          </select></label>}
+          <NativeSelect size="sm" value={copy} onChange={(e) => { const i = Number(e.target.value); setCopy(i); if (running || status === "finished" || status === "paused") play(0, { seed: copies[i].seed }); }}>
+            {copies.map((c, i) => <NativeSelectOption key={c.seed} value={i}>{c.label}</NativeSelectOption>)}
+          </NativeSelect></label>}
         <label className="inline-select"><span>On</span>
-          <select value={node} onChange={(e) => { setNode(e.target.value); if (running) play(live.clock, { node: e.target.value }); }}>
-            {pool.map((n) => <option key={n.id} value={n.id} disabled={!isUsable(n)}>{n.id}{!n.healthy ? " (down)" : isUsable(n) ? "" : " (not sharing)"}</option>)}
-          </select></label>
+          <NativeSelect size="sm" value={node} onChange={(e) => { setNode(e.target.value); if (running) play(live.clock, { node: e.target.value }); }}>
+            {pool.map((n) => <NativeSelectOption key={n.id} value={n.id} disabled={!isUsable(n)}>{n.id}{!n.healthy ? " (down)" : isUsable(n) ? "" : " (not sharing)"}</NativeSelectOption>)}
+          </NativeSelect></label>
       </div>
       {live.error && <Notice kind="error">{live.error}</Notice>}
 
@@ -171,15 +174,15 @@ export function NetworkPlayer({ api, scenario, copies, autoPlay = false, default
           <section>
             <h3>Flows</h3>
             <div className="table-scroll">
-              <table className="data-table data-table--compact">
-                <thead><tr><th scope="col">Flow</th><th scope="col" className="num">Sent</th><th scope="col" className="num">Delivered</th><th scope="col" className="num">Dropped</th><th scope="col" className="num">Delay</th></tr></thead>
-                <tbody>{scenario.flows.map((f, i) => {
+              <Table className="data-table data-table--compact [&_td]:px-2 [&_td]:pt-1.5 [&_td]:pb-[5px] [&_th]:px-2 [&_th]:pt-1.5 [&_th]:pb-[5px]">
+                <TableHeader><TableRow><TableHead scope="col">Flow</TableHead><TableHead scope="col" className="num">Sent</TableHead><TableHead scope="col" className="num">Delivered</TableHead><TableHead scope="col" className="num">Dropped</TableHead><TableHead scope="col" className="num">Delay</TableHead></TableRow></TableHeader>
+                <TableBody>{scenario.flows.map((f, i) => {
                   const st = live.flows[f.id];
                   const noRoute = live.routes[f.id]?.length === 0;
-                  return <tr key={f.id}><th scope="row"><i className="flow-swatch" style={{ background: flowSlot(i) }} /><span className="flow-name" title={f.id}>{f.id}</span>{noRoute && <span className="no-route" title="No route to the destination right now">no route</span>}</th>
-                    <td className="num">{st?.sent ?? 0}</td><td className="num">{st?.delivered ?? 0}</td><td className={`num${st?.dropped ? " is-bad" : ""}`}>{st?.dropped ?? 0}</td><td className="num">{st?.mean_delay != null ? `${(st.mean_delay * 1000).toFixed(0)} ms` : "--"}</td></tr>;
-                })}</tbody>
-              </table>
+                  return <TableRow key={f.id}><TableHead scope="row"><i className="flow-swatch" style={{ background: flowSlot(i) }} /><span className="flow-name" title={f.id}>{f.id}</span>{noRoute && <span className="no-route" title="No route to the destination right now">no route</span>}</TableHead>
+                    <TableCell className="num">{st?.sent ?? 0}</TableCell><TableCell className="num">{st?.delivered ?? 0}</TableCell><TableCell className={`num${st?.dropped ? " is-bad" : ""}`}>{st?.dropped ?? 0}</TableCell><TableCell className="num">{st?.mean_delay != null ? `${(st.mean_delay * 1000).toFixed(0)} ms` : "--"}</TableCell></TableRow>;
+                })}</TableBody>
+              </Table>
             </div>
           </section>
           <section>

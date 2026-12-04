@@ -5,6 +5,9 @@ import { StateBadge, type BadgeTone } from "../RunBits";
 import { NodePicker } from "../Signals";
 import type { ExecutionMode, PoolNode, RemoteCampaign } from "./types";
 import { runHref } from "../../lib/routes";
+import { Button } from "@/components/ui/button";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Checkbox } from "@/components/ui/checkbox";
 
 const EXECUTION_MODES: Array<{ id: ExecutionMode; label: string; hint: string }> = [
   { id: "worker", label: "One node", hint: "One node computes the campaign. Kept in Runs." },
@@ -90,27 +93,27 @@ export function AttackExecution({
           <NodePicker name="attack-coordinator" label={mode === "worker" ? "Computed on" : "Coordinator"} pool={pool} value={coordinator} onChange={onCoordinator} />
           {mode === "pdes" && (
             <label className="number-field number-field--short"><span className="field-label">Parts</span>
-              <select value={Math.min(parts, maxParts)} onChange={(event) => onParts(Number(event.target.value))}>
-                {Array.from({ length: maxParts }, (_, index) => index + 1).map((value) => <option key={value} value={value}>{value}</option>)}
-              </select>
+              <NativeSelect className="w-full" value={Math.min(parts, maxParts)} onChange={(event) => onParts(Number(event.target.value))}>
+                {Array.from({ length: maxParts }, (_, index) => index + 1).map((value) => <NativeSelectOption key={value} value={value}>{value}</NativeSelectOption>)}
+              </NativeSelect>
             </label>
           )}
           {mode === "worker" && <span className="attack-exec-note">{healthyCount} healthy {healthyCount === 1 ? "node" : "nodes"} available</span>}
           {mode === "pdes" && (
             <label className="check-row check-row--inline">
-              <input type="checkbox" checked={baseline} onChange={(event) => onBaseline(event.target.checked)} />
+              <Checkbox checked={baseline} onCheckedChange={(checked) => onBaseline(checked === true)} />
               <span><strong>Also run on one node</strong></span>
             </label>
           )}
           {mode === "pdes" && (
-            <button type="button" className="button button--quiet" onClick={onPreview} disabled={planning || !coordinator || maxParts < 1}>
+            <Button type="button" variant="outline" onClick={onPreview} disabled={planning || !coordinator || maxParts < 1}>
               {planning && <LoaderCircle size={14} className="spin" aria-hidden="true" />}Preview the placement
-            </button>
+            </Button>
           )}
-          <button type="button" className="button button--primary" onClick={onRun} disabled={submitting || !coordinator}>
+          <Button type="button" onClick={onRun} disabled={submitting || !coordinator}>
             {submitting && <LoaderCircle size={14} className="spin" aria-hidden="true" />}
             {mode === "worker" ? `Run on ${coordinator || "a node"}` : `Run split ${effectiveParts} ways`}
-          </button>
+          </Button>
           {remote && <a className="text-link" href={runHref(remote.runId)}>Open the stored run</a>}
         </div>
       )}

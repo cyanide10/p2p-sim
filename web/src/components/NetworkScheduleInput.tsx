@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { parseRateSchedule } from "../lib/network";
+import { Input } from "@/components/ui/input";
 
 type SchedulePoint = { t: number; rate: number };
 
@@ -19,7 +20,7 @@ export function NetworkScheduleInput({
   return (
     <label className="net-field net-field-wide">
       <span>Schedule (time:rate, …)</span>
-      <input
+      <Input
         value={text}
         aria-invalid={!valid}
         placeholder="0:10, 60:40, 120:10"

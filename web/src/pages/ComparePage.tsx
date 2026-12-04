@@ -8,6 +8,7 @@ import { LineBullet } from "../components/Signals";
 import { getBaseline } from "../lib/baseline";
 import { runHref } from "../lib/routes";
 import { KIND_LABEL, runHeadline, runKind, runTitle } from "../lib/runs";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
 /** One comparable value per run; `null` means it does not apply to that run. */
 type Cell = string | number | boolean | null;
@@ -86,34 +87,34 @@ export function ComparePage({ scenario, ids }: { scenario: MockScenario; ids: st
     <section className="compare-section" aria-label={title}>
       <h2>{title}</h2>
       <div className="compare-scroll">
-        <table className="compare-table">
-          <thead>
-            <tr>
-              <th scope="col"><span className="sr-only">Field</span></th>
+        <Table className="compare-table">
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col"><span className="sr-only">Field</span></TableHead>
               {list.map((run) => (
-                <th scope="col" key={run.run_id}>
+                <TableHead scope="col" key={run.run_id}>
                   <a className="title-with-bullet" href={runHref(run.run_id)}><LineBullet kind={runKind(run)} />{runTitle(run)}</a>
                   {run.run_id === baseline && <span className="baseline-tag"><Star size={12} fill="currentColor" />Baseline</span>}
-                </th>
+                </TableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.map((row) => {
               if (row.label === "Status") {
-                return <tr key={row.label}><th scope="row">Status</th>{list.map((run) => <td key={run.run_id}><StateBadge state={run.state} /></td>)}</tr>;
+                return <TableRow key={row.label}><TableHead scope="row">Status</TableHead>{list.map((run) => <TableCell key={run.run_id}><StateBadge state={run.state} /></TableCell>)}</TableRow>;
               }
               if (list.every((run) => row.value(run) === null)) return null;
               const agree = same(list, row);
               return (
-                <tr key={row.label} className={agree ? "is-same" : "is-different"}>
-                  <th scope="row">{row.label}{!agree && <span className="sr-only"> (differs)</span>}</th>
-                  {list.map((run) => <td key={run.run_id}>{show(row.value(run))}</td>)}
-                </tr>
+                <TableRow key={row.label} className={agree ? "is-same" : "is-different"}>
+                  <TableHead scope="row">{row.label}{!agree && <span className="sr-only"> (differs)</span>}</TableHead>
+                  {list.map((run) => <TableCell key={run.run_id}>{show(row.value(run))}</TableCell>)}
+                </TableRow>
               );
             })}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
     </section>
   );

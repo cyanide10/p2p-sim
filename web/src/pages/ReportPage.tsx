@@ -14,6 +14,7 @@ import { runHref } from "../lib/routes";
 
 import { verdictSentence } from "../lib/verdict";
 import { formatDuration, formatNumber, formatPercent, formatSpeedup } from "../lib/format";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
 function isNetworkReport(report: RunReport): report is NetworkReport {
   return "kind" in report && report.kind === "network";
@@ -172,10 +173,10 @@ export function ReportPage({ runId, scenario }: { runId: string; scenario: MockS
         <>
           <SectionTitle title="Replications that failed for good" note={`${report.failed_tasks.length}`} />
           <div className="table-frame">
-            <table className="data-table">
-              <thead><tr><th scope="col">Task</th><th scope="col">Seed</th><th scope="col">Attempts</th><th scope="col">Last error</th></tr></thead>
-              <tbody>{report.failed_tasks.map((task) => <tr key={task.task_id}><td>{task.task_id}</td><td><code className="code-id">{task.seed}</code></td><td>{task.attempts}</td><td>{task.error}</td></tr>)}</tbody>
-            </table>
+            <Table className="data-table">
+              <TableHeader><TableRow><TableHead scope="col">Task</TableHead><TableHead scope="col">Seed</TableHead><TableHead scope="col">Attempts</TableHead><TableHead scope="col">Last error</TableHead></TableRow></TableHeader>
+              <TableBody>{report.failed_tasks.map((task) => <TableRow key={task.task_id}><TableCell>{task.task_id}</TableCell><TableCell><code className="code-id">{task.seed}</code></TableCell><TableCell>{task.attempts}</TableCell><TableCell>{task.error}</TableCell></TableRow>)}</TableBody>
+            </Table>
           </div>
         </>
       )}

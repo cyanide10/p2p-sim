@@ -3,6 +3,7 @@ import type { ApiClient } from "../api/client";
 import type { ClusterNode } from "../api/types";
 import { Notice } from "./PagePrimitives";
 import { Lamp } from "./Signals";
+import { Switch } from "@/components/ui/switch";
 
 /**
  * The switch for this machine's own node(s): share its compute with the pool,
@@ -57,13 +58,10 @@ export function SharingPanel({ api, nodes, controllable, onChanged }: {
           return (
             <li key={node.id} className="sharing-row">
               <label className="check-row sharing-switch">
-                <input
-                  type="checkbox"
-                  role="switch"
+                <Switch
                   checked={sharing}
-                  aria-checked={sharing}
                   disabled={!controllable || !node.healthy || busy}
-                  onChange={(event) => void toggle(node, event.target.checked)}
+                  onCheckedChange={(checked) => void toggle(node, checked)}
                 />
                 <span>
                   <strong>Share <span translate="no">{node.id}</span>'s compute with the pool</strong>

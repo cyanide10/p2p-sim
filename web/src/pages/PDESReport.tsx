@@ -3,7 +3,7 @@ import type { ApiClient } from "../api/client";
 import type { PDESReport } from "../api/types";
 import { CopyJsonButton } from "../components/CopyJsonButton";
 import { NetworkPlayer } from "../components/NetworkPlayer";
-import { EmptyState, Notice, SectionTitle } from "../components/PagePrimitives";
+import { EmptyState, Notice, SectionTitle, Disclosure } from "../components/PagePrimitives";
 import { PartitionMap } from "../components/PartitionMap";
 import { PartitionTimingList } from "../components/PartitionTiming";
 import { ReportToolbar } from "../components/ReportHeader";
@@ -11,6 +11,8 @@ import { ASPECT_WORD, SignalHead, aspectFor } from "../components/Signals";
 import { formatDuration, formatSpeedup } from "../lib/format";
 import { metricsLoad, partitionBreakdown, singleBand } from "../lib/pdes";
 import { BandChart, ChartLegend, Figure, FlowTable } from "./NetworkReport";
+import { Button } from "@/components/ui/button";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
 /** A single merged value, scaled and rounded, or a dash when the run produced none. */
 const val = (value: number | null | undefined, scale = 1, digits = 2) =>
@@ -33,7 +35,7 @@ export function PDESReportView({ report, api }: { report: PDESReport; runId: str
   return (
     <div className="report">
       <ReportToolbar actions={<>
-        <a className="button button--quiet" href="#/new/network">Open the network editor</a>
+        <Button asChild variant="outline"><a href="#/new/network">Open the network editor</a></Button>
         <CopyJsonButton value={report} label="Copy report as JSON" />
       </>}>
         One copy of the network, split into {report.plan.parts} regions on {nodes} nodes that advanced in lock-step and merged their results.
@@ -102,37 +104,35 @@ export function PDESReportView({ report, api }: { report: PDESReport; runId: str
           return metric === "throughput" ? val(m.throughput) : metric === "loss_rate" ? val(m.loss_rate, 100, 2) : val(m[metric], 1000, 1);
         }} />
 
-        <details className="disclosure-block">
-          <summary>Every link and router <span>{sc.links.length} links, {Object.keys(metrics.routers).length} routers</span></summary>
+        <Disclosure title="Every link and router" note={<>{sc.links.length} links, {Object.keys(metrics.routers).length} routers</>}>
           <div className="report-columns">
             <div className="table-frame table-scroll">
-              <table className="data-table">
-                <thead><tr><th scope="col">Link</th><th scope="col" className="num">Load, %</th><th scope="col" className="num">Drops</th><th scope="col" className="num">Avg queue</th><th scope="col" className="num">Handed over</th></tr></thead>
-                <tbody>{links.map((l) => {
+              <Table className="data-table">
+                <TableHeader><TableRow><TableHead scope="col">Link</TableHead><TableHead scope="col" className="num">Load, %</TableHead><TableHead scope="col" className="num">Drops</TableHead><TableHead scope="col" className="num">Avg queue</TableHead><TableHead scope="col" className="num">Handed over</TableHead></TableRow></TableHeader>
+                <TableBody>{links.map((l) => {
                   const m = metrics.links[l.id] ?? {};
-                  return <tr key={l.id}><th scope="row">{l.id}<small> {l.a} to {l.b}</small></th><td className="num">{val(m.utilization, 100, 1)}</td><td className="num">{m.drops ?? "--"}</td><td className="num">{val(m.mean_queue)}</td>
-                    <td className="num">{report.cut_traffic?.[l.id] ? report.cut_traffic[l.id].toLocaleString() : ""}</td></tr>;
-                })}</tbody>
-              </table>
+                  return <TableRow key={l.id}><TableHead scope="row">{l.id}<small> {l.a} to {l.b}</small></TableHead><TableCell className="num">{val(m.utilization, 100, 1)}</TableCell><TableCell className="num">{m.drops ?? "--"}</TableCell><TableCell className="num">{val(m.mean_queue)}</TableCell>
+                    <TableCell className="num">{report.cut_traffic?.[l.id] ? report.cut_traffic[l.id].toLocaleString() : ""}</TableCell></TableRow>;
+                })}</TableBody>
+              </Table>
             </div>
             <div className="table-frame table-scroll">
-              <table className="data-table">
-                <thead><tr><th scope="col">Router</th><th scope="col">Simulated on</th><th scope="col" className="num">Load, %</th><th scope="col" className="num">Drops</th><th scope="col" className="num">Avg queue</th></tr></thead>
-                <tbody>{Object.entries(metrics.routers).map(([id, m]) => {
+              <Table className="data-table">
+                <TableHeader><TableRow><TableHead scope="col">Router</TableHead><TableHead scope="col">Simulated on</TableHead><TableHead scope="col" className="num">Load, %</TableHead><TableHead scope="col" className="num">Drops</TableHead><TableHead scope="col" className="num">Avg queue</TableHead></TableRow></TableHeader>
+                <TableBody>{Object.entries(metrics.routers).map(([id, m]) => {
                   const part = report.plan.assignment[id];
-                  return <tr key={id}><th scope="row">{id}</th><td>{report.participants?.[part] ?? (part === undefined ? "--" : `part ${part + 1}`)}</td>
-                    <td className="num">{val(m.utilization, 100, 1)}</td><td className="num">{m.drops ?? "--"}</td><td className="num">{val(m.mean_queue)}</td></tr>;
-                })}</tbody>
-              </table>
+                  return <TableRow key={id}><TableHead scope="row">{id}</TableHead><TableCell>{report.participants?.[part] ?? (part === undefined ? "--" : `part ${part + 1}`)}</TableCell>
+                    <TableCell className="num">{val(m.utilization, 100, 1)}</TableCell><TableCell className="num">{m.drops ?? "--"}</TableCell><TableCell className="num">{val(m.mean_queue)}</TableCell></TableRow>;
+                })}</TableBody>
+              </Table>
             </div>
           </div>
-        </details>
+        </Disclosure>
       </> : <EmptyState title="No merged results"><span>The run stopped before the partitions could merge their results. Run it again on the nodes that are left from the Live tab.</span></EmptyState>}
 
-      <details className="disclosure-block">
-        <summary>Watch the traffic <span>Replays seed {report.base_seed} on one node, packet for packet</span></summary>
+      <Disclosure title="Watch the traffic" note={<>Replays seed {report.base_seed} on one node, packet for packet</>}>
         <NetworkPlayer api={api} scenario={sc} copies={[{ label: `Seed ${report.base_seed}`, seed: report.base_seed }]} />
-      </details>
+      </Disclosure>
     </div>
   );
 }

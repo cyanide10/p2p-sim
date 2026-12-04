@@ -9,6 +9,7 @@ import { startPolling } from "../lib/poll";
 import { poolUsage } from "../lib/resources";
 import { NEW_RUN_HREF } from "../lib/routes";
 import type { RunKind } from "../lib/runs";
+import { Button } from "@/components/ui/button";
 
 /** Fixed seed for every example, so a demo shows the same numbers each time. */
 const EXAMPLE_SEED = 2026;
@@ -86,8 +87,8 @@ export function HomePage({ scenario }: { scenario: MockScenario }) {
               or against the same run on a single node.
             </p>
             <div className="home-actions">
-              <a className="button button--signal button--large" href="#/new">Start a run</a>
-              <a className="button button--ghost button--large" href="#/runs">Open past runs</a>
+              <Button asChild variant="signal" size="lg"><a href="#/new">Start a run</a></Button>
+              <Button asChild variant="outline" size="lg"><a href="#/runs">Open past runs</a></Button>
             </div>
           </div>
           <div className="home-hero-board">

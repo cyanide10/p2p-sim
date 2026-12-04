@@ -9,6 +9,9 @@ import { SharingPanel } from "../components/SharingPanel";
 import { Fact, Facts, Lamp, Readout } from "../components/Signals";
 import { startPolling } from "../lib/poll";
 import { poolUsage, pushHistory, type CpuSeries } from "../lib/resources";
+import { Button } from "@/components/ui/button";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
 /** The pool: who is up, who sees whom, and how busy each node is. */
 export function NodesPage({ scenario, mockEnabled }: { scenario: MockScenario; mockEnabled: boolean }) {
@@ -92,18 +95,18 @@ export function NodesPage({ scenario, mockEnabled }: { scenario: MockScenario; m
           {mockEnabled && import.meta.env.DEV && (
             <label className="inline-select">
               <span>Mock scenario</span>
-              <select value={scenario} onChange={(event) => window.dispatchEvent(new CustomEvent("mock-scenario", { detail: event.target.value }))}>
-                {MOCK_SCENARIOS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-              </select>
+              <NativeSelect size="sm" value={scenario} onChange={(event) => window.dispatchEvent(new CustomEvent("mock-scenario", { detail: event.target.value }))}>
+                {MOCK_SCENARIOS.map((item) => <NativeSelectOption key={item.id} value={item.id}>{item.label}</NativeSelectOption>)}
+              </NativeSelect>
             </label>
           )}
-          <button className="button button--quiet" type="button" onClick={() => {
+          <Button variant="outline" type="button" onClick={() => {
             manualRefresh.current = true;
             setManualState("checking");
             setRefreshKey((value) => value + 1);
           }}>
             <RefreshCw size={15} className={manualState === "checking" ? "spin" : ""} aria-hidden="true" />Check now
-          </button>
+          </Button>
         </>}
       />
 
@@ -170,20 +173,20 @@ export function NodesPage({ scenario, mockEnabled }: { scenario: MockScenario; m
             }
           />
           <div className="table-frame" id="peer-health-matrix" hidden={!matrixOpen}>
-            <table className="data-table peer-matrix">
+            <Table className="data-table peer-matrix">
               <caption className="sr-only">Peer health as reported by each node</caption>
-              <thead><tr><th scope="col">Reported by</th>{nodes.map((node) => <th scope="col" key={node.id}>{node.id}</th>)}</tr></thead>
-              <tbody>{nodes.map((observer) => (
-                <tr key={observer.id}>
-                  <th scope="row">{observer.id}</th>
+              <TableHeader><TableRow><TableHead scope="col">Reported by</TableHead>{nodes.map((node) => <TableHead scope="col" key={node.id}>{node.id}</TableHead>)}</TableRow></TableHeader>
+              <TableBody>{nodes.map((observer) => (
+                <TableRow key={observer.id}>
+                  <TableHead scope="row">{observer.id}</TableHead>
                   {nodes.map((observed) => {
                     const seen = observer.peers_seen[observed.id];
                     const state = seen === true ? "up" : seen === false ? "down" : "unknown";
-                    return <td key={observed.id}><span className="matrix-state"><Lamp tone={state === "up" ? "clear" : state === "down" ? "danger" : "off"} />{state === "up" ? "Up" : state === "down" ? "Down" : "Not reported"}</span></td>;
+                    return <TableCell key={observed.id}><span className="matrix-state"><Lamp tone={state === "up" ? "clear" : state === "down" ? "danger" : "off"} />{state === "up" ? "Up" : state === "down" ? "Down" : "Not reported"}</span></TableCell>;
                   })}
-                </tr>
-              ))}</tbody>
-            </table>
+                </TableRow>
+              ))}</TableBody>
+            </Table>
           </div>
         </>
       )}

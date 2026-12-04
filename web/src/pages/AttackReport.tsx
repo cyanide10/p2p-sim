@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import type { AttackReport } from "../api/types";
 import { AttackMap } from "../components/AttackMap";
 import { CopyJsonButton } from "../components/CopyJsonButton";
-import { EmptyState, Notice, SectionTitle } from "../components/PagePrimitives";
+import { EmptyState, Notice, SectionTitle, Disclosure } from "../components/PagePrimitives";
 import { PartitionTimingList } from "../components/PartitionTiming";
 import { ReportToolbar } from "../components/ReportHeader";
 import { ASPECT_WORD, SignalHead, aspectFor } from "../components/Signals";
@@ -14,6 +14,7 @@ import {
 } from "../lib/attack";
 import { formatDuration, formatSpeedup } from "../lib/format";
 import { partitionBreakdown } from "../lib/pdes";
+import { Button } from "@/components/ui/button";
 
 function configFor(report: AttackReport): AttackConfig {
   const scenario = report.scenario;
@@ -70,7 +71,7 @@ export function AttackReportView({ report }: { report: AttackReport; runId: stri
   return (
     <div className="report">
       <ReportToolbar actions={<>
-        <a className="button button--quiet" href="#/new/attack">Set up another campaign</a>
+        <Button asChild variant="outline"><a href="#/new/attack">Set up another campaign</a></Button>
         <CopyJsonButton value={report} label="Copy report as JSON" />
       </>}>
         {scenario.label}: {scenario.tagline}. {report.plan.parts === 1 ? "Computed by one node." : `Computed by ${report.plan.parts} nodes advancing in lock-step.`}
@@ -123,8 +124,7 @@ export function AttackReportView({ report }: { report: AttackReport; runId: stri
         ))}
       </ul>
 
-      <details className="disclosure-block">
-        <summary>Execution <span>{report.plan.parts === 1 ? "One worker" : `${report.plan.parts} partitions in lock-step`}</span></summary>
+      <Disclosure title="Execution" note={<>{report.plan.parts === 1 ? "One worker" : `${report.plan.parts} partitions in lock-step`}</>}>
         <dl className="number-list">
           <div><dt>Wall-clock time</dt><dd>{formatDuration(report.partitioned_wall_seconds)}</dd></div>
           <div><dt>On one node</dt><dd>{report.baseline_wall_seconds === undefined ? "Not run" : formatDuration(report.baseline_wall_seconds)}</dd></div>
@@ -134,7 +134,7 @@ export function AttackReportView({ report }: { report: AttackReport; runId: stri
           <div><dt>Defensive posture</dt><dd>{report.scenario.defense}%</dd></div>
           {report.metrics && <div><dt>Samples merged</dt><dd>{report.metrics.samples.length.toLocaleString()} over {formatDuration(report.metrics.duration)}</dd></div>}
         </dl>
-      </details>
+      </Disclosure>
 
       {!report.metrics && <EmptyState title="No merged samples"><span>The run stopped before the partitions could merge their samples. Run it again from the Live tab.</span></EmptyState>}
     </div>

@@ -4,6 +4,9 @@ import {
   ATTACK_ORDER, ATTACK_SCENARIOS, compact,
   type AttackKind, type AttackScenario,
 } from "../../lib/attack";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Hint } from "../Hint";
 
 const SCENARIO_ICONS: Record<AttackKind, ReactNode> = {
   ddos: <CloudLightning size={18} />,
@@ -103,13 +106,13 @@ export function AttackConfigure({
         <label className="attack-seed">
           <span>Campaign seed</span>
           <div>
-            <input type="number" min={0} step={1} value={seed} onChange={(event) => onSeed(Math.max(0, Math.round(Number(event.target.value) || 0)))} />
-            <button type="button" className="icon-button" title="New random seed" aria-label="New random seed" onClick={() => onSeed(Math.floor(Math.random() * 1_000_000))}>
+            <Input type="number" min={0} step={1} value={seed} onChange={(event) => onSeed(Math.max(0, Math.round(Number(event.target.value) || 0)))} />
+            <Hint label="New random seed"><Button type="button" variant="outline" size="icon" aria-label="New random seed" onClick={() => onSeed(Math.floor(Math.random() * 1_000_000))}>
               <RotateCcw size={15} />
-            </button>
+            </Button></Hint>
           </div>
         </label>
-        <button type="button" className="button button--quiet attack-reset" onClick={onReset}>Reset tuning</button>
+        <Button type="button" variant="outline" className="attack-reset" onClick={onReset}>Reset tuning</Button>
       </div>
     </section>
   );

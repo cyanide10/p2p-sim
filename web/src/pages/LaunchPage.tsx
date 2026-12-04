@@ -2,11 +2,16 @@ import { Dices, LoaderCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ApiError, createApiClient } from "../api/client";
 import type { ClusterNode, GatewayConfig, MockScenario, Peer, RunCreated, RunParameters, RunRecord } from "../api/types";
-import { LoadingState, Notice, PageHeading } from "../components/PagePrimitives";
+import { LoadingState, Notice, PageHeading, Disclosure } from "../components/PagePrimitives";
 import { Lamp, NodePicker, SeedPlate } from "../components/Signals";
 import { startRun } from "../lib/resubmit";
 import { pickerNodes, preferredNode, usableIds } from "../lib/sharing";
 import { randomSeed, validateRun, type RunField } from "../lib/validation";
+import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Hint } from "../components/Hint";
 
 type NumericField = Exclude<keyof RunParameters, "serial_baseline" | "baseline" | "parts" | "kind" | "scenario">;
 type Draft = Record<NumericField, string> & { serial_baseline: boolean };
@@ -52,7 +57,7 @@ function NumberField({
   return (
     <label className="number-field" htmlFor={id}>
       <span className="field-label">{field.label}</span>
-      <input
+      <Input
         id={id}
         name={id}
         autoComplete="off"
@@ -242,10 +247,10 @@ export function LaunchPage({
     </section>
   );
   const submitButton = (disabled: boolean) => (
-    <button className="button button--primary button--large button--block" type="submit" disabled={submitting || disabled || !healthyPeer}>
+    <Button size="lg" block type="submit" disabled={submitting || disabled || !healthyPeer}>
       {submitting && <LoaderCircle size={17} className="spin" aria-hidden="true" />}
       {submitting ? "Starting the batch" : "Start the batch"}
-    </button>
+    </Button>
   );
   const pageHeading = (
     <PageHeading
@@ -274,7 +279,7 @@ export function LaunchPage({
         <strong>{coordinator} is already coordinating a batch.</strong>
         <p>Each node coordinates one batch at a time. {alternatePeer.id} is healthy and free to take this one.</p>
         <div className="banner-actions">
-          <button type="button" className="button button--primary" onClick={() => { setCoordinator(alternatePeer.id); setBusyConflict(false); setSubmitError(null); }}>Use {alternatePeer.id}</button>
+          <Button type="button" onClick={() => { setCoordinator(alternatePeer.id); setBusyConflict(false); setSubmitError(null); }}>Use {alternatePeer.id}</Button>
         </div>
       </div>
     )}
@@ -322,13 +327,15 @@ export function LaunchPage({
           <section className="form-section">
             <h2>The queue</h2>
             <p className="form-section-note">Jobs arrive at random and wait their turn for a single server. Pick a load, or set the two rates yourself.</p>
-            <div className="segmented" role="group" aria-label="Load presets">
+            <ToggleGroup type="single" variant="outline" spacing={0} aria-label="Load presets"
+              value={PRESETS.find(presetActive)?.label ?? ""}
+              onValueChange={(label) => { const p = PRESETS.find((x) => x.label === label); if (p) applyPreset(p); }}>
               {PRESETS.map((p) => (
-                <button key={p.label} type="button" aria-pressed={presetActive(p)} onClick={() => applyPreset(p)}>
-                  {p.label}<small>ρ {p.rho.toFixed(1)}</small>
-                </button>
+                <ToggleGroupItem key={p.label} value={p.label}>
+                  {p.label}<small className="ml-1.5 font-semibold opacity-70">ρ {p.rho.toFixed(1)}</small>
+                </ToggleGroupItem>
               ))}
-            </div>
+            </ToggleGroup>
             <div className="form-grid">{field("lambda")}{field("mu")}</div>
           </section>
 
@@ -340,24 +347,23 @@ export function LaunchPage({
 
           {coordinatorPicker}
 
-          <details className="disclosure-block">
-            <summary>More settings <span>Error allowed, seed, and the one-node check</span></summary>
+          <Disclosure title="More settings" note="Error allowed, seed, and the one-node check">
             <div className="form-grid">
               {field("tolerance_pct")}
               <label className="number-field" htmlFor="base_seed">
                 <span className="field-label">Base seed</span>
                 <span className="seed-input">
-                  <input id="base_seed" type="number" inputMode="numeric" min={0} step={1} value={draft.base_seed} aria-invalid={Boolean(validation.errors.base_seed)} aria-describedby="base_seed-help" onChange={(event) => setNumber("base_seed", event.target.value)} />
-                  <button type="button" className="icon-button" title="Pick a random seed" aria-label="Pick a random seed" onClick={() => setNumber("base_seed", String(randomSeed(params.replications)))}><Dices size={16} aria-hidden="true" /></button>
+                  <Input id="base_seed" type="number" inputMode="numeric" min={0} step={1} value={draft.base_seed} aria-invalid={Boolean(validation.errors.base_seed)} aria-describedby="base_seed-help" onChange={(event) => setNumber("base_seed", event.target.value)} />
+                  <Hint label="Pick a random seed"><Button type="button" variant="outline" size="icon" aria-label="Pick a random seed" onClick={() => setNumber("base_seed", String(randomSeed(params.replications)))}><Dices size={16} aria-hidden="true" /></Button></Hint>
                 </span>
                 <span className="field-help" id="base_seed-help">{validation.errors.base_seed ?? "Replication k uses this seed plus k."}</span>
               </label>
             </div>
             <label className="check-row">
-              <input type="checkbox" checked={draft.serial_baseline} onChange={(event) => setDraft({ ...draft, serial_baseline: event.target.checked })} />
+              <Checkbox checked={draft.serial_baseline} onCheckedChange={(checked) => setDraft({ ...draft, serial_baseline: checked === true })} />
               <span><strong>Also run every seed on the coordinator alone</strong><small>Checks the results match replication for replication, and measures the speedup.</small></span>
             </label>
-          </details>
+          </Disclosure>
         </div>
 
         <aside className="launch-aside" aria-label="What theory predicts">

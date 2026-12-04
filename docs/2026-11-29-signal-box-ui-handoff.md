@@ -48,7 +48,45 @@ Overpass (highway-signage lettering); Overpass Mono only for seeds and IDs.
 Conservative PDES is literally block signalling, which is why the split-run
 live view shows nodes as tracks advancing block by block behind a barrier.
 
-## Design tokens (top of `web/src/style.css`)
+Three surfaces, each with one job: **paper** for reading (reports, ledes),
+white **panels** for operating (forms, the run, example and node lists; a
+1px `--rule-strong` edge, the board radius and `--plate-edge`, a hard 2px
+edge with no blur), and **boards** for diagrams. The top bar is the desk's
+fascia: a dark strip where each section has a lamp and the current page's
+lamp is lit amber with an amber underline. The run page's Live and Results
+views use the same underline. Keep the rest quiet; the user asked for a look
+that is "grounded and not overdone".
+
+## Components: shadcn/ui on Tailwind v4 (since 2026-12-04)
+
+Controls come from shadcn/ui (Radix base, `web/components.json`), copied into
+`web/src/components/ui/` and restyled there as signal-box hardware. Add more
+with `npx shadcn@latest add <name>` from `web/`, then restyle its `cva`
+variants the same way.
+
+- **CSS layers.** `web/src/style.css` is the Tailwind entry. It imports the
+  hand-written stylesheet, now `web/src/styles/signal-box.css`, as
+  `layer(legacy)`, ordered `theme, base, legacy, components, utilities`.
+  Preflight never beats the signal box; shadcn utilities always do.
+- **Tokens.** shadcn's semantic variables (`--background`, `--primary`,
+  `--ring`, ...) point at signal-box tokens; `.board`, `.signal-banner` and
+  `.hero-panel` switch them to the board steps, and the `dark:` variant
+  matches inside those. Extra colours: `clear/active/caution/danger` (and
+  `-wash`), `lamp`, `board`, `board-ink`.
+- **Pieces.** `Button` (variants default, signal, outline, secondary, ghost,
+  destructive, stop, link; sizes sm/lg/icon; `block`), `Badge` and `Alert`
+  with state variants, `ToggleGroup spacing={0}` as the lever frame (each key
+  carries a lamp, the chosen key is raised in ink with the lamp lit),
+  `Tabs variant="line"` with an amber underline, recessed `Input` and
+  `NativeSelect`, `Checkbox`, `Switch` (lit green when on), `Table`, and
+  `Hint` (`components/Hint.tsx`, a board-plate tooltip with an optional key
+  shortcut, in place of `title`). `PagePrimitives` adds `Disclosure` (on
+  Collapsible); `Notice` renders an `Alert`.
+- `color-scheme: only light` is set on purpose. A browser that force-darkens
+  pages anyway (Chrome's "Auto Dark Mode for Web Contents" flag, dark-mode
+  extensions) inverts the boards.
+
+## Design tokens (top of `web/src/styles/signal-box.css`)
 
 | Group | Tokens | Rule |
 |---|---|---|
@@ -218,3 +256,16 @@ Updated 2026-11-29.
     speeds the node accepts (the WAN sample gets 0.25× only), and a refusal
     shows the node's own sentence, such as "21600 packets per second at this
     speed exceeds 150; lower the speed".
+- **2026-12-04 (branch `feat/web-shadcn`):** moved the controls to shadcn/ui
+  on Tailwind v4 and made them more stylized (see "Components" above).
+  Buttons, selects, inputs, checkboxes, the sharing switch, segmented
+  controls, tables, disclosures, notices, the network run-mode tabs and the
+  network toolbar now use the components. Checks: `npm run typecheck`,
+  `npm test` (150 tests) and `npm run build` pass; pages checked at 1440 px
+  and 390 px against the real gateway through the Vite dev server.
+- **2026-12-04, later (same branch):** less bland, still grounded. Dark top
+  bar with section lamps; page titles 44 px at weight 850; section headings
+  20 px; forms, the run list, the example list and the node list sit on
+  panels; run views use the amber underline; collapsibles slide open in
+  200 ms (off under reduced motion). Same checks pass; checked on :8090 at
+  1440 px and 390 px.

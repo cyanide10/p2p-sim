@@ -12,6 +12,8 @@ import { WorkPerNode } from "../components/WorkPerNode";
 import { linePath, niceScale, seriesSummary, timeTicks } from "../lib/chart";
 import { formatDuration } from "../lib/format";
 import { flowSlot, type Scenario } from "../lib/network";
+import { Button } from "@/components/ui/button";
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
 
 const pm = (e: Estimate | null | undefined, scale = 1, digits = 2, unit = "") =>
   e ? `${(e.mean * scale).toFixed(digits)}${unit} ± ${(e.ci95_half_width * scale).toFixed(digits)}` : "--";
@@ -44,17 +46,17 @@ export function ChartLegend({ items }: { items: Array<{ label: string; color?: s
 export function FlowTable({ scenario, cell }: { scenario: Scenario; cell: (flowId: string, metric: "throughput" | "mean_delay" | "p95_delay" | "loss_rate") => string }) {
   return (
     <div className="table-frame table-scroll">
-      <table className="data-table">
-        <thead><tr><th scope="col">Flow</th><th scope="col">From, to</th><th scope="col" className="num">Delivered, pkt/s</th><th scope="col" className="num">Mean delay, ms</th><th scope="col" className="num">95th pct delay, ms</th><th scope="col" className="num">Lost, %</th></tr></thead>
-        <tbody>{scenario.flows.map((f, i) => (
-          <tr key={f.id}>
-            <th scope="row"><i className="flow-swatch" style={{ background: flowSlot(i) }} />{f.id}</th>
-            <td>{f.src} to {f.dst}</td>
-            <td className="num">{cell(f.id, "throughput")}</td><td className="num">{cell(f.id, "mean_delay")}</td>
-            <td className="num">{cell(f.id, "p95_delay")}</td><td className="num">{cell(f.id, "loss_rate")}</td>
-          </tr>
-        ))}</tbody>
-      </table>
+      <Table className="data-table">
+        <TableHeader><TableRow><TableHead scope="col">Flow</TableHead><TableHead scope="col">From, to</TableHead><TableHead scope="col" className="num">Delivered, pkt/s</TableHead><TableHead scope="col" className="num">Mean delay, ms</TableHead><TableHead scope="col" className="num">95th pct delay, ms</TableHead><TableHead scope="col" className="num">Lost, %</TableHead></TableRow></TableHeader>
+        <TableBody>{scenario.flows.map((f, i) => (
+          <TableRow key={f.id}>
+            <TableHead scope="row"><i className="flow-swatch" style={{ background: flowSlot(i) }} />{f.id}</TableHead>
+            <TableCell>{f.src} to {f.dst}</TableCell>
+            <TableCell className="num">{cell(f.id, "throughput")}</TableCell><TableCell className="num">{cell(f.id, "mean_delay")}</TableCell>
+            <TableCell className="num">{cell(f.id, "p95_delay")}</TableCell><TableCell className="num">{cell(f.id, "loss_rate")}</TableCell>
+          </TableRow>
+        ))}</TableBody>
+      </Table>
     </div>
   );
 }
@@ -148,7 +150,7 @@ export function NetworkReportView({ report, api }: { report: NetworkReport; runI
   return (
     <div className="report">
       <ReportToolbar actions={<>
-        <a className="button button--quiet" href="#/new/network">Open the network editor</a>
+        <Button asChild variant="outline"><a href="#/new/network">Open the network editor</a></Button>
         <CopyJsonButton value={report} label="Copy report as JSON" />
       </>}>
         {done.toLocaleString()} independent copies of the network, each with its own seed, combined into means with 95% confidence intervals.
@@ -205,19 +207,19 @@ export function NetworkReportView({ report, api }: { report: NetworkReport; runI
         <section aria-label="Links">
           <SectionTitle title="Links" note="Busiest first" />
           <div className="table-frame table-scroll">
-            <table className="data-table">
-              <thead><tr><th scope="col">Link</th><th scope="col" className="num">Load, %</th><th scope="col" className="num">Drops</th><th scope="col" className="num">Avg queue</th></tr></thead>
-              <tbody>{links.map((l) => { const m = report.links[l.id] ?? {}; return <tr key={l.id}><th scope="row">{l.id}<small> {l.a} to {l.b}</small></th><td className="num">{pm(m.utilization, 100, 1)}</td><td className="num">{m.drops ? m.drops.mean.toFixed(1) : "--"}</td><td className="num">{m.mean_queue ? m.mean_queue.mean.toFixed(2) : "--"}</td></tr>; })}</tbody>
-            </table>
+            <Table className="data-table">
+              <TableHeader><TableRow><TableHead scope="col">Link</TableHead><TableHead scope="col" className="num">Load, %</TableHead><TableHead scope="col" className="num">Drops</TableHead><TableHead scope="col" className="num">Avg queue</TableHead></TableRow></TableHeader>
+              <TableBody>{links.map((l) => { const m = report.links[l.id] ?? {}; return <TableRow key={l.id}><TableHead scope="row">{l.id}<small> {l.a} to {l.b}</small></TableHead><TableCell className="num">{pm(m.utilization, 100, 1)}</TableCell><TableCell className="num">{m.drops ? m.drops.mean.toFixed(1) : "--"}</TableCell><TableCell className="num">{m.mean_queue ? m.mean_queue.mean.toFixed(2) : "--"}</TableCell></TableRow>; })}</TableBody>
+            </Table>
           </div>
         </section>
         <section aria-label="Routers and nodes">
           <SectionTitle title="Routers" />
           <div className="table-frame table-scroll">
-            <table className="data-table">
-              <thead><tr><th scope="col">Router</th><th scope="col" className="num">Load, %</th><th scope="col" className="num">Drops</th><th scope="col" className="num">Avg queue</th></tr></thead>
-              <tbody>{Object.entries(report.routers).map(([id, m]) => <tr key={id}><th scope="row">{id}</th><td className="num">{pm(m.utilization, 100, 1)}</td><td className="num">{m.drops ? m.drops.mean.toFixed(1) : "--"}</td><td className="num">{m.mean_queue ? m.mean_queue.mean.toFixed(2) : "--"}</td></tr>)}</tbody>
-            </table>
+            <Table className="data-table">
+              <TableHeader><TableRow><TableHead scope="col">Router</TableHead><TableHead scope="col" className="num">Load, %</TableHead><TableHead scope="col" className="num">Drops</TableHead><TableHead scope="col" className="num">Avg queue</TableHead></TableRow></TableHeader>
+              <TableBody>{Object.entries(report.routers).map(([id, m]) => <TableRow key={id}><TableHead scope="row">{id}</TableHead><TableCell className="num">{pm(m.utilization, 100, 1)}</TableCell><TableCell className="num">{m.drops ? m.drops.mean.toFixed(1) : "--"}</TableCell><TableCell className="num">{m.mean_queue ? m.mean_queue.mean.toFixed(2) : "--"}</TableCell></TableRow>)}</TableBody>
+            </Table>
           </div>
           <SectionTitle title="Work per node" note="Copies each node simulated" />
           <WorkPerNode counts={report.tasks_per_peer}

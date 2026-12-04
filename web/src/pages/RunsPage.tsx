@@ -8,6 +8,10 @@ import { compareHref, getBaseline, setBaseline } from "../lib/baseline";
 import { startPolling } from "../lib/poll";
 import { NEW_RUN_HREF } from "../lib/routes";
 import { KIND_LABEL, runKind, type RunKind } from "../lib/runs";
+import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Checkbox } from "@/components/ui/checkbox";
 
 const PAGE = 25;
 
@@ -65,22 +69,23 @@ export function RunsPage({ scenario, filterState }: { scenario: MockScenario; fi
         id="runs-heading"
         title="Runs"
         lede="Every run started through this gateway, newest first. Each keeps its seed, so any of them can be run again to the same result."
-        actions={<a className="button button--primary" href="#/new">New run</a>}
+        actions={<Button asChild><a href="#/new">New run</a></Button>}
       />
       {error && <Notice kind="error">{error}</Notice>}
 
       <div className="runs-toolbar">
-        <div className="segmented" role="group" aria-label="Filter by kind">
-          <button type="button" aria-pressed={kind === "all"} onClick={() => setKind("all")}>All kinds</button>
+        <ToggleGroup type="single" variant="outline" spacing={0} aria-label="Filter by kind"
+          value={kind} onValueChange={(value) => { if (value) setKind(value as RunKind | "all"); }}>
+          <ToggleGroupItem value="all">All kinds</ToggleGroupItem>
           {(Object.keys(KIND_LABEL) as RunKind[]).map((value) => (
-            <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}>{KIND_LABEL[value]}</button>
+            <ToggleGroupItem key={value} value={value}>{KIND_LABEL[value]}</ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
         <label className="inline-select">
           <span>State</span>
-          <select value={state} onChange={(event) => setState(event.target.value as RunState | "all")}>
-            {STATES.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
+          <NativeSelect size="sm" value={state} onChange={(event) => setState(event.target.value as RunState | "all")}>
+            {STATES.map((item) => <NativeSelectOption key={item.id} value={item.id}>{item.label}</NativeSelectOption>)}
+          </NativeSelect>
         </label>
         <span className="runs-count">{runs ? `${shown.length} shown of ${total} stored` : ""}</span>
       </div>
@@ -88,7 +93,7 @@ export function RunsPage({ scenario, filterState }: { scenario: MockScenario; fi
       <div className={`compare-bar${picked.length > 0 ? " is-active" : ""}`} role="status">
         <span>{picked.length === 0 ? "Tick two or more runs to compare them side by side. Star one to read the others against it." : `${picked.length} selected${picked.length === 1 ? ". Pick one more." : ""}`}</span>
         {picked.length > 0 && <button type="button" className="text-button" onClick={() => setPicked([])}>Clear</button>}
-        {picked.length >= 2 && <a className="button button--primary" href={compareHref(picked, baseline)}>Compare {picked.length} runs</a>}
+        {picked.length >= 2 && <Button asChild><a href={compareHref(picked, baseline)}>Compare {picked.length} runs</a></Button>}
       </div>
 
       {runs === null && !error ? (
@@ -104,7 +109,7 @@ export function RunsPage({ scenario, filterState }: { scenario: MockScenario; fi
           rowClass={(run) => `${picked.includes(run.run_id) ? "is-picked" : ""}${baseline === run.run_id ? " is-baseline" : ""}`}
           lead={(run) => (
             <label className="run-line-pick">
-              <input type="checkbox" checked={picked.includes(run.run_id)} onChange={() => togglePick(run.run_id)} />
+              <Checkbox checked={picked.includes(run.run_id)} onCheckedChange={() => togglePick(run.run_id)} />
               <span className="sr-only">Select this {KIND_LABEL[runKind(run)].toLowerCase()} to compare</span>
             </label>
           )}
@@ -119,7 +124,7 @@ export function RunsPage({ scenario, filterState }: { scenario: MockScenario; fi
         />
       )}
       {runs !== null && runs.length < total && (
-        <button type="button" className="button button--quiet runs-more" onClick={() => setLimit((value) => value + PAGE)}>Show older runs</button>
+        <Button type="button" variant="outline" className="runs-more" onClick={() => setLimit((value) => value + PAGE)}>Show older runs</Button>
       )}
     </section>
   );

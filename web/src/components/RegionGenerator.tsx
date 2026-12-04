@@ -1,5 +1,8 @@
 import { useMemo } from "react";
 import { estimateOneNodeSeconds, generateRegionsScenario, offeredPackets, type RegionOptions } from "../lib/network";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Disclosure } from "./PagePrimitives";
 
 interface Props {
   options: Omit<RegionOptions, "seed">;
@@ -25,10 +28,7 @@ export function RegionGenerator({ options, onOptions, seed, onGenerate }: Props)
   }, [options, seed]);
 
   return (
-    <details className="disclosure-block">
-      <summary>
-        Generate a multi-region network <span>Campus regions joined by slow long-haul links, for split runs</span>
-      </summary>
+    <Disclosure title="Generate a multi-region network" note="Campus regions joined by slow long-haul links, for split runs">
       <p className="net-help">Too big to run on one node at once by design: split it across the pool. This replaces the canvas; Undo brings it back.</p>
       <div className="form-grid form-grid--dense">
         <Field label="Regions" value={options.regions} onChange={(v) => update({ regions: Math.round(v) })} min={2} max={12} step="1" />
@@ -41,8 +41,8 @@ export function RegionGenerator({ options, onOptions, seed, onGenerate }: Props)
         <Field label="Duration, s" value={options.duration} onChange={(v) => update({ duration: v })} min={1} />
       </div>
       <p className={preview.error ? "net-help net-help--error" : "net-help"} role="status">{preview.error ?? preview.text}</p>
-      <button className="button button--quiet" type="button" onClick={onGenerate} disabled={Boolean(preview.error)}>Generate and replace the canvas</button>
-    </details>
+      <Button variant="outline" type="button" onClick={onGenerate} disabled={Boolean(preview.error)}>Generate and replace the canvas</Button>
+    </Disclosure>
   );
 }
 
@@ -50,7 +50,7 @@ function Field({ label, value, onChange, min, max, step }: { label: string; valu
   return (
     <label className="number-field">
       <span className="field-label">{label}</span>
-      <input type="number" value={value} onChange={(e) => onChange(Number(e.target.value))} min={min} max={max} step={step} />
+      <Input type="number" value={value} onChange={(e) => onChange(Number(e.target.value))} min={min} max={max} step={step} />
     </label>
   );
 }

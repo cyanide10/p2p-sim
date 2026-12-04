@@ -14,6 +14,7 @@ import { formatDuration } from "../lib/format";
 import { runHref } from "../lib/routes";
 import { batchStatus } from "../lib/status";
 import { partitionBreakdown } from "../lib/pdes";
+import { Button } from "@/components/ui/button";
 
 const POLL_MS = 500;
 
@@ -157,13 +158,13 @@ function BatchLiveView({ api, runId, record, status, state, config, pollError, m
         <div className="signal-banner signal-banner--danger" role="alert">
           <strong>{record.coordinator} stopped answering, so this batch cannot finish.</strong>
           <p>A batch's state lives only on the node that coordinates it. The seeds fix every result, so running it again with the same seed on another node gives exactly the same numbers.</p>
-          <a className="button button--primary" href={resubmitHref(runId)}>Run again on another node</a>
+          <Button asChild><a href={resubmitHref(runId)}>Run again on another node</a></Button>
         </div>
       )}
       {state === "complete" && (
         <div className="signal-banner signal-banner--clear" role="status">
           <strong>{isNetwork ? "Every copy is in." : "Every replication is in."}</strong>
-          <a className="button button--primary" href={runHref(runId, "results")}>Read the results</a>
+          <Button asChild><a href={runHref(runId, "results")}>Read the results</a></Button>
         </div>
       )}
       {(state === "failed" || state === "unknown") && (
@@ -275,9 +276,9 @@ function SpecializedLiveView({ kind, api, runId, record, status, state }: {
   };
 
   const rerunButton = canRerun && (
-    <button className="button button--primary" type="button" disabled={rerunning} onClick={() => void rerun()}>
+    <Button type="button" disabled={rerunning} onClick={() => void rerun()}>
       {rerunning ? "Starting…" : "Run again on the surviving nodes"}
-    </button>
+    </Button>
   );
 
   return (
@@ -286,7 +287,7 @@ function SpecializedLiveView({ kind, api, runId, record, status, state }: {
         <div className="signal-banner signal-banner--danger" role="alert">
           <RunError title={`${kind === "pdes" ? "The split run" : "The campaign"} failed${partitionedStatus?.failed_node ? ` on ${partitionedStatus.failed_node}` : ""}.`} raw={partitionedStatus?.error ?? report?.error} fallback="The coordinator reported a worker failure." />
           <p>Partitions keep no checkpoints, so the run stops as a whole. The same scenario and seed give the same result on fewer nodes.</p>
-          <div className="banner-actions">{rerunButton}<a className="button button--quiet" href={runHref(runId, "results")}>Read the failure report</a></div>
+          <div className="banner-actions">{rerunButton}<Button asChild variant="outline"><a href={runHref(runId, "results")}>Read the failure report</a></Button></div>
         </div>
       )}
       {state === "coordinator_lost" && (
@@ -300,7 +301,7 @@ function SpecializedLiveView({ kind, api, runId, record, status, state }: {
       {state === "complete" && (
         <div className="signal-banner signal-banner--clear" role="status">
           <strong>{kind === "pdes" ? "Every partition has finished and the results are merged." : "Every partition has finished and the campaign samples are merged."}</strong>
-          <a className="button button--primary" href={runHref(runId, "results")}>Read the results</a>
+          <Button asChild><a href={runHref(runId, "results")}>Read the results</a></Button>
         </div>
       )}
       {partitionedStatus?.stale && <Notice kind="warning">This is the last stored snapshot; the coordinator is unavailable.</Notice>}
