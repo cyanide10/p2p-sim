@@ -145,8 +145,16 @@ Deterministic, with no randomness:
 5. `lookahead = min over cut links of (1/bandwidth + delay)`. If there are no
    cuts, it is the full duration. `windows = ceil(duration / lookahead)`.
    Plans needing more than 200,000 windows are rejected.
+6. **With `--window-cost S`** (the coordinator passes it for k > 1; see section 5),
+   the planner instead picks the plan with the least estimated wall time,
+   `busiest partition's packet hops × 12 µs + windows × S`. Candidates are
+   the plan from steps 3–4 and, for every threshold, the packing of
+   slow-link groups into k bins by traffic (`_slow_link_cuts`), balanced or
+   not. Between machines, where a window costs a network round trip, this
+   cuts only wide-area links even when the parts end up unequal.
 
-Output: `{ok, parts, assignment{node→part}, cut_links[], lookahead, windows, load[]}`.
+Output: `{ok, parts, assignment{node→part}, cut_links[], lookahead, windows, load[]}`,
+plus `window_cost` when one was given.
 
 ### 3.5 Partition worker — `PartitionWorker` / `_partition_protocol`
 JSON lines on stdin/stdout:
@@ -154,7 +162,7 @@ JSON lines on stdin/stdout:
 | Request | Reply |
 |---|---|
 | `{"op":"open","scenario","plan","part","seed"}` | `{"ok":true}` |
-| `{"op":"step","until":T,"inbound":[records],"stats"?:true}` | `{"outbound":[records],"compute_s","events","totals":{sent,delivered,dropped}}`, plus `links` and `routers` (owned stations' cumulative busy time and queue) when `stats` is set |
+| `{"op":"step","until":T,"inbound":[records],"stats"?:true}` | `{"outbound":[records],"compute_s","events","totals":{sent,delivered,dropped},"eot"}`, plus `links` and `routers` (owned stations' cumulative busy time and queue) when `stats` is set |
 | `{"op":"finish"}` | `{"metrics":{…},"state":{…}}`, then the worker exits |
 | any error | `{"error":"…"}` |
 
@@ -165,6 +173,16 @@ past), sorts records by `(arrive, link, flow, seq)`, schedules them with
 `inject_arrival`, then runs `env.run(until=T)`. The safety argument: a record
 produced in window `[T0, T0+L)` has `arrive ≥ T0+L`, so it is never in the
 receiver's past.
+
+`eot` (earliest output time) is a lower bound on the `start` of any later
+outbound record, capped at the duration. `Network.track_output` computes
+`reach[n]`, the least `1/bw + delay` path from owned node `n` to a cut link
+over owned links. `earliest_output` then takes the least of: each owned
+source's next wake-up + `reach[src]`; `now + reach[n]` for every router or
+link queue at `n` holding a waiting packet; each packet propagating on an
+owned link, `arrive + reach[target]`; and each injected record not yet
+arrived. It only reads state the simulation already keeps, plus wake-up
+times, so results do not change.
 
 `merge_partition_states(scenario, states)` sums the raw counters, puts the
 per-bin delay values in canonical order, and calls `metrics()` on a fresh
@@ -257,12 +275,24 @@ the largest of these plus a margin.
 | `coordinator.go` | `Manager` and `Run`: the coordination loop and status/report. |
 
 **Coordinator loop (`Manager.execute`)**
-1. `Start`: check which peers are healthy, set k (default: all healthy), plan
-   with the configured simulator's `--plan`, choose participants (partition 0
-   is **always the coordinator itself**, called in-process; the rest are
-   healthy peers in peer-list order), then return 202.
+1. `Start`: check which peers are healthy, set k (default: all healthy),
+   choose participants (partition 0 is **always the coordinator itself**,
+   called in-process; the rest are healthy peers in peer-list order), plan
+   with the configured simulator's `--plan`, then return 202. For k > 1 the
+   network planner gets `--window-cost`: the slowest participant's health
+   check time plus 0.5 ms, rounded up to a power of two milliseconds so that
+   a preview and the run agree.
 2. `openWorkers`: open all partitions in parallel.
-3. For each window `w`: `until = min(L·(w+1), duration)`. `stepWorkers` steps
+3. Each round steps every partition to the end of window `w`,
+   `until = min(L·w, duration)`, where `w` is the furthest safe window
+   (`safeWindows`): with `E` the least of the workers' `eot`s and the
+   arrivals of the records about to be delivered, nothing unseen can arrive
+   before `E + L`, so `w = ⌊(E + L − 1e-9) / L⌋`, at least one window ahead.
+   A plan without cut links (every attack run) never sends records, so any
+   window is safe. An adaptive span caps how far one round goes (it doubles
+   while the slowest compute stays under 0.25 s and halves above 1 s), for
+   live progress and the step timeout. A worker without `eot` keeps the run
+   at one window per round. `stepWorkers` steps
    all partitions in parallel, each with its own `pdes_step_timeout`. Outbound
    records are routed by `plan.assignment[record.to]`; a record addressed to
    its own partition or to an unknown owner is a protocol error. Each inbound
@@ -291,7 +321,8 @@ nodes" (same scenario and seed, k = number of survivors).
 
 **Status phases:** `planning → running → (baseline) → complete | failed`.
 
-Status and report also carry `participants` (node simulating partition i),
+Status and report also carry `rounds` (step round trips; one can cover many
+windows), `participants` (node simulating partition i),
 summed `totals` and `cut_traffic`; status adds `live` load while running. The
 GUI's live page draws these on the network map (`components/PartitionMap.tsx`),
 and the report adds charts, tables and a replay of the run's seed.
@@ -303,7 +334,9 @@ each time: Regional ISP (4 ms cuts, 69,231 windows, about 0.6 packets per
 window) ran 0.11x; Three-site WAN with 30, 60 and 100 ms WAN links ran 0.82x,
 1.02x and 1.2x (8,572 / 4,616 / 2,858 windows). `lib/pdes.ts` `splitOutlook`
 turns packets per window into the slower / about even / faster hint shown
-after "Preview split". Separate machines add LAN latency to every window.
+after "Preview split". Separate machines add LAN latency to every round;
+`docs/2026-12-06-split-runs-across-networks.md` measures the round-skipping
+and cost-aware planning that cut it.
 
 ---
 
@@ -437,14 +470,19 @@ End-to-end and failure scripts: `scripts/demo.sh`, `scripts/kill-node-test.sh`,
 3. **PDES lookahead safety:** any cross-partition record must take at least
    `lookahead` simulated time. If you change link timing, update both the
    planner's lookahead and the worker's `arrive` validation.
-4. **One code path for k=1 and k>1:** the baseline uses the same worker. A
+4. **EOT soundness:** `Network.earliest_output` must see every place a
+   packet can wait or travel and every source wake-up. A new traffic
+   pattern, station or packet path that it does not track lets the
+   coordinator skip past a record and breaks identical results. The
+   `test_eot_*` tests assert the bound on every step.
+5. **One code path for k=1 and k>1:** the baseline uses the same worker. A
    change made only on the cross-partition path will show up as
    `results_identical: false`.
-5. **503 means busy, not failure:** busy refusals must never charge a retry
+6. **503 means busy, not failure:** busy refusals must never charge a retry
    attempt.
-6. **The node's peer list includes the node itself,** and all nodes plus the
+7. **The node's peer list includes the node itself,** and all nodes plus the
    gateway share one peer file.
-7. **New status/report kinds** must use the "serve my IDs, pass the rest on"
+8. **New status/report kinds** must use the "serve my IDs, pass the rest on"
    handler chain, and set a `kind` field the GUI can branch on.
 
 ---
