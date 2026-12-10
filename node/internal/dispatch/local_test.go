@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,10 +13,15 @@ import (
 	"github.com/p2p-sim/node/internal/task"
 )
 
-type recordingExec struct{ calls int }
+type recordingExec struct {
+	mu    sync.Mutex
+	calls int
+}
 
 func (e *recordingExec) Execute(_ context.Context, t Task) (Result, error) {
+	e.mu.Lock()
 	e.calls++
+	e.mu.Unlock()
 	return okResult(t), nil
 }
 

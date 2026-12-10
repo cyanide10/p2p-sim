@@ -759,6 +759,18 @@ export function dropLabel(reason: string): string {
 }
 
 /** Playback speeds the live view can draw for this scenario (peak packets/s x speed <= limit). */
+/**
+ * Why a node cannot play this scenario back, or null when it can. Playback
+ * runs one copy on one node in real time, so it takes only networks within
+ * the one-node limits. Within them a usable speed always exists: offered
+ * packets (peak x duration) are capped, so the packet-rate cap never forces a
+ * speed too slow to finish within the node's hour of real time.
+ */
+export function playbackBlocker(sc: Scenario): string | null {
+  if (checkScenario(sc).length === 0) return null;
+  return `This network is larger than one node can play back (at most ${LIMITS.nodes} hosts and routers, ${LIMITS.links} links and ${LIMITS.flows} flows). Its results come from the split run; replay a smaller network to watch packets move.`;
+}
+
 export function playbackSpeeds(sc: Scenario): number[] {
   const peak = sc.flows.reduce((sum, f) => sum + peakRate(f), 0);
   const max = peak > 0 ? LIMITS.streamRate / peak : 20;

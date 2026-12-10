@@ -367,7 +367,7 @@ func (m *Manager) runSerialBaseline(b *Batch, log *slog.Logger) {
 
 	ctx, cancel := context.WithTimeout(m.ctx, m.phaseTimeout)
 	defer cancel()
-	wall := m.dispatcher.Run(ctx, []peers.Peer{self}, tr)
+	wall := m.dispatcher.RunSerial(ctx, self, tr)
 
 	b.mu.Lock()
 	b.serialWall = wall

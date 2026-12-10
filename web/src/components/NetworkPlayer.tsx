@@ -1,8 +1,8 @@
 import { Pause, Play, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ApiClient } from "../api/client";
-import { applyNetEvents, flowSlot, initialLive, playbackSpeeds, toWire, type NetLiveState, type NetStreamEvent, type Scenario } from "../lib/network";
-import { Notice } from "./PagePrimitives";
+import { applyNetEvents, flowSlot, initialLive, playbackBlocker, playbackSpeeds, toWire, type NetLiveState, type NetStreamEvent, type Scenario } from "../lib/network";
+import { EmptyState, Notice } from "./PagePrimitives";
 import { StateBadge, type BadgeTone } from "./RunBits";
 import { TopologyCanvas } from "./TopologyCanvas";
 import { prefersReducedMotion, REDUCED_MOTION_STEP_MS } from "../lib/motion";
@@ -38,7 +38,20 @@ interface Props {
  * or seeking restarts it at that simulated time. The seed fixes every packet,
  * so the same moment always looks the same.
  */
-export function NetworkPlayer({ api, scenario, copies, autoPlay = false, defaultNode, leading }: Props) {
+export function NetworkPlayer(props: Props) {
+  // A network over the one-node limits (a split-only run) cannot be streamed:
+  // say so here rather than offer a Play button the node will refuse.
+  const blocker = playbackBlocker(props.scenario);
+  if (blocker) {
+    return <div className="player">
+      {props.leading && <div className="transport">{props.leading}</div>}
+      <EmptyState title="Playback is not available for this network"><span>{blocker}</span></EmptyState>
+    </div>;
+  }
+  return <Player {...props} />;
+}
+
+function Player({ api, scenario, copies, autoPlay = false, defaultNode, leading }: Props) {
   const speeds = playbackSpeeds(scenario);
   const [pool, setPool] = useState<PickerNode[]>([]);
   const [node, setNode] = useState(defaultNode ?? "");
