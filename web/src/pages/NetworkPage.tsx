@@ -14,6 +14,10 @@ import {
 } from "../lib/network";
 import { loadSavedNetwork, saveNetworkScenario } from "../lib/networkStorage";
 import { isUsable, pickerNodes, preferredNode, usableIds, type PickerNode } from "../lib/sharing";
+import { Button } from "@/components/ui/button";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Hint } from "../components/Hint";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 const UNDO_LIMIT = 100;
 
@@ -412,26 +416,28 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
       {view === "live" ? (
         <div className="net-live-wrap">
           <NetworkPlayer api={api} scenario={sc} copies={[{ label: `Seed ${seed}`, seed }]} autoPlay defaultNode={liveNode}
-            leading={<button type="button" className="button button--quiet" onClick={() => { setView("edit"); setRunMode("watch"); }}><ArrowLeft size={14} aria-hidden="true" />Back to the editor</button>} />
+            leading={<Button type="button" variant="outline" onClick={() => { setView("edit"); setRunMode("watch"); }}><ArrowLeft size={14} aria-hidden="true" />Back to the editor</Button>} />
         </div>
       ) : (
         <div className="net-layout">
           <div className="net-stage">
             <div className="net-toolbar" role="toolbar" aria-label="Editing tools">
-              {tools.map((t) => (
-                <button key={t.id} type="button" className={tool === t.id ? "is-active" : ""} aria-pressed={tool === t.id} title={t.hint}
-                  onClick={() => { setTool(t.id); setPendingLink(null); }}>{t.icon}{t.label}</button>
-              ))}
+              <ToggleGroup type="single" variant="outline" spacing={0} aria-label="Tool" value={tool}
+                onValueChange={(value) => { if (value) { setTool(value as typeof tool); setPendingLink(null); } }}>
+                {tools.map((t) => (
+                  <ToggleGroupItem key={t.id} value={t.id}>{t.icon}{t.label}</ToggleGroupItem>
+                ))}
+              </ToggleGroup>
               <span className="net-toolbar-sep" />
-              <select aria-label="Load a sample network" value="" onChange={(e) => { const s = SAMPLES.find((x) => x.id === e.target.value); if (s) loadSample(s.id); }}>
-                <option value="">Samples…</option>
-                {SAMPLES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-              </select>
-              <button type="button" title="Start an empty network" onClick={() => confirmAndReplace("an empty network", "Started an empty network; place routers on the canvas.", { duration: 120, nodes: [], links: [], flows: [], events: [] }, () => setTool("router"))}><FilePlus2 size={15} />New</button>
-              <button type="button" title="Undo (Ctrl+Z)" onClick={undo} disabled={!canUndo}><Undo size={15} />Undo</button>
-              <button type="button" title="Redo (Ctrl+Shift+Z)" onClick={redo} disabled={!canRedo}><Redo size={15} />Redo</button>
-              <button type="button" title="Download as JSON" onClick={exportJson}><Download size={15} />Export</button>
-              <button type="button" title="Load a JSON file" onClick={() => fileRef.current?.click()}><Upload size={15} />Import</button>
+              <NativeSelect size="sm" className="w-52" aria-label="Load a sample network" value="" onChange={(e) => { const s = SAMPLES.find((x) => x.id === e.target.value); if (s) loadSample(s.id); }}>
+                <NativeSelectOption value="">Samples…</NativeSelectOption>
+                {SAMPLES.map((s) => <NativeSelectOption key={s.id} value={s.id}>{s.label}</NativeSelectOption>)}
+              </NativeSelect>
+              <Hint label="Start an empty network"><Button type="button" variant="outline" size="sm" onClick={() => confirmAndReplace("an empty network", "Started an empty network; place routers on the canvas.", { duration: 120, nodes: [], links: [], flows: [], events: [] }, () => setTool("router"))}><FilePlus2 size={15} />New</Button></Hint>
+              <Hint label="Undo" keys="Ctrl Z"><Button type="button" variant="outline" size="sm" onClick={undo} disabled={!canUndo}><Undo size={15} />Undo</Button></Hint>
+              <Hint label="Redo" keys="Ctrl Shift Z"><Button type="button" variant="outline" size="sm" onClick={redo} disabled={!canRedo}><Redo size={15} />Redo</Button></Hint>
+              <Hint label="Download as JSON"><Button type="button" variant="outline" size="sm" onClick={exportJson}><Download size={15} />Export</Button></Hint>
+              <Hint label="Load a JSON file"><Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()}><Upload size={15} />Import</Button></Hint>
               <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => { void importJson(e.target.files?.[0]); e.target.value = ""; }} />
             </div>
             <p className="net-tool-hint">{tools.find((t) => t.id === tool)?.hint}{tool === "select" && selected ? ". The Delete key removes the selection." : ""}</p>
@@ -466,14 +472,14 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
                 <NumInput label="Buffer (packets)" value={selLink.buffer} min={1} step="1" onChange={(v) => update((d) => { d.links.find((x) => x.id === selLink.id)!.buffer = Math.round(v); }, `link:${selLink.id}:buffer`)} />
               </div>}
               {!selNode && !selLink && <p className="net-help">Click a router or link on the canvas to edit it.</p>}
-              {selected && <button type="button" className="button button--quiet button--danger net-remove" onClick={() => remove(selected)}><Trash2 size={14} />Delete {selected.id}</button>}
+              {selected && <Button type="button" variant="destructive" className="net-remove" onClick={() => remove(selected)}><Trash2 size={14} />Delete {selected.id}</Button>}
             </section>
 
             <section className="net-panel" aria-labelledby="flows-heading">
               <div className="net-panel-head">
                 <h2 id="flows-heading"><button type="button" className="net-panel-toggle" aria-expanded={flowsOpen} aria-controls="net-flow-list" onClick={() => setFlowsOpen((v) => !v)}>
                   Flows <span className="net-count">{sc.flows.length}</span><ChevronDown size={14} className="net-row-chevron" aria-hidden="true" /></button></h2>
-                <button type="button" className="button button--quiet button--small" onClick={() => { setFlowsOpen(true); addFlow(); }}><Plus size={14} aria-hidden="true" />Add flow</button>
+                <Button type="button" variant="outline" size="sm" onClick={() => { setFlowsOpen(true); addFlow(); }}><Plus size={14} aria-hidden="true" />Add flow</Button>
               </div>
               <div id="net-flow-list" hidden={!flowsOpen}>
               {sc.flows.length === 0 && <p className="net-help">A flow is traffic from one host to another.</p>}
@@ -487,13 +493,13 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
                         <span className="net-row-text"><strong>{f.id}</strong><small>{f.src} to {f.dst}, {flowSummary(f)}</small></span>
                         <ChevronDown size={14} className="net-row-chevron" aria-hidden="true" />
                       </button>
-                      <button type="button" className="icon-button net-x" aria-label={`Remove flow ${f.id}`} onClick={() => update((d) => { d.flows = d.flows.filter((x) => x.id !== f.id); })}><X size={14} /></button>
+                      <Button type="button" variant="outline" size="icon" className="net-x" aria-label={`Remove flow ${f.id}`} onClick={() => update((d) => { d.flows = d.flows.filter((x) => x.id !== f.id); })}><X size={14} /></Button>
                     </div>
                     {open && <div className="net-grid">
-                      <label className="net-field"><span>From</span><select value={f.src} onChange={(e) => setFlow(f.id, { src: e.target.value })}>{hosts.map((h) => <option key={h.id}>{h.id}</option>)}</select></label>
-                      <label className="net-field"><span>To</span><select value={f.dst} onChange={(e) => setFlow(f.id, { dst: e.target.value })}>{hosts.map((h) => <option key={h.id}>{h.id}</option>)}</select></label>
-                      <label className="net-field"><span>Traffic</span><select value={f.pattern.type} onChange={(e) => setPattern(f, e.target.value as FlowPattern["type"])}>
-                        {Object.entries(patternLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+                      <label className="net-field"><span>From</span><NativeSelect className="w-full" value={f.src} onChange={(e) => setFlow(f.id, { src: e.target.value })}>{hosts.map((h) => <NativeSelectOption key={h.id}>{h.id}</NativeSelectOption>)}</NativeSelect></label>
+                      <label className="net-field"><span>To</span><NativeSelect className="w-full" value={f.dst} onChange={(e) => setFlow(f.id, { dst: e.target.value })}>{hosts.map((h) => <NativeSelectOption key={h.id}>{h.id}</NativeSelectOption>)}</NativeSelect></label>
+                      <label className="net-field"><span>Traffic</span><NativeSelect className="w-full" value={f.pattern.type} onChange={(e) => setPattern(f, e.target.value as FlowPattern["type"])}>
+                        {Object.entries(patternLabel).map(([k, v]) => <NativeSelectOption key={k} value={k}>{v}</NativeSelectOption>)}</NativeSelect></label>
                       {f.pattern.type !== "schedule" && <NumInput label={f.pattern.type === "onoff" ? "Rate when on (pkt/s)" : "Rate (pkt/s)"} value={f.rate} onChange={(v) => setFlow(f.id, { rate: v })} />}
                       {f.pattern.type === "onoff" && <>
                         <NumInput label="Mean on (s)" value={f.pattern.on_mean} onChange={(v) => setFlow(f.id, { pattern: { ...(f.pattern as Extract<FlowPattern, { type: "onoff" }>), on_mean: v } })} />
@@ -501,8 +507,8 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
                       </>}
                       {f.pattern.type === "schedule" && <>
                         <ScheduleInput key={`${f.id}-${f.pattern.points.length}`} points={f.pattern.points} onChange={(points) => setFlow(f.id, { rate: Math.max(...points.map((p) => p.rate)), pattern: { ...(f.pattern as Extract<FlowPattern, { type: "schedule" }>), points } })} />
-                        <label className="net-field"><span>Between points</span><select value={f.pattern.interpolate} onChange={(e) => setFlow(f.id, { pattern: { ...(f.pattern as Extract<FlowPattern, { type: "schedule" }>), interpolate: e.target.value as "step" | "linear" } })}>
-                          <option value="step">Step</option><option value="linear">Ramp</option></select></label>
+                        <label className="net-field"><span>Between points</span><NativeSelect className="w-full" value={f.pattern.interpolate} onChange={(e) => setFlow(f.id, { pattern: { ...(f.pattern as Extract<FlowPattern, { type: "schedule" }>), interpolate: e.target.value as "step" | "linear" } })}>
+                          <NativeSelectOption value="step">Step</NativeSelectOption><NativeSelectOption value="linear">Ramp</NativeSelectOption></NativeSelect></label>
                       </>}
                     </div>}
                   </div>
@@ -515,7 +521,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
               <div className="net-panel-head">
                 <h2 id="fail-heading"><button type="button" className="net-panel-toggle" aria-expanded={failsOpen} aria-controls="net-fail-list" onClick={() => setFailsOpen((v) => !v)}>
                   Failures <span className="net-count">{sc.events.length}</span><ChevronDown size={14} className="net-row-chevron" aria-hidden="true" /></button></h2>
-                <button type="button" className="button button--quiet button--small" disabled={failTargets.length === 0} onClick={() => { setFailsOpen(true); addFailure(); }}><Plus size={14} aria-hidden="true" />Add failure</button>
+                <Button type="button" variant="outline" size="sm" disabled={failTargets.length === 0} onClick={() => { setFailsOpen(true); addFailure(); }}><Plus size={14} aria-hidden="true" />Add failure</Button>
               </div>
               <div id="net-fail-list" hidden={!failsOpen}>
               {sc.events.length === 0 && <p className="net-help">Take a link or router down at a given time, and bring it back later. Traffic is rerouted around it.</p>}
@@ -530,12 +536,12 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
                         <span className={`net-event-badge ${e.action === "down" ? "is-down" : "is-up"}`}>{e.action === "down" ? "down" : "up"}</span>
                         <ChevronDown size={14} className="net-row-chevron" aria-hidden="true" />
                       </button>
-                      <button type="button" className="icon-button net-x" aria-label={`Remove failure of ${e.target} at ${e.t} s`} onClick={() => { setOpenEvent(null); update((d) => { d.events.splice(i, 1); }); }}><X size={14} /></button>
+                      <Button type="button" variant="outline" size="icon" className="net-x" aria-label={`Remove failure of ${e.target} at ${e.t} s`} onClick={() => { setOpenEvent(null); update((d) => { d.events.splice(i, 1); }); }}><X size={14} /></Button>
                     </div>
                     {open && <div className="net-grid net-event">
                       <NumInput label="At t (s)" value={e.t} onChange={(v) => update((d) => { d.events[i].t = v; }, `event:${i}:t`)} />
-                      <label className="net-field"><span>Element</span><select value={e.target} onChange={(ev) => update((d) => { d.events[i].target = ev.target.value; })}>{failTargets.map((t) => <option key={t}>{t}</option>)}</select></label>
-                      <label className="net-field"><span>Goes</span><select value={e.action} onChange={(ev) => update((d) => { d.events[i].action = ev.target.value as "down" | "up"; })}><option value="down">down</option><option value="up">back up</option></select></label>
+                      <label className="net-field"><span>Element</span><NativeSelect className="w-full" value={e.target} onChange={(ev) => update((d) => { d.events[i].target = ev.target.value; })}>{failTargets.map((t) => <NativeSelectOption key={t}>{t}</NativeSelectOption>)}</NativeSelect></label>
+                      <label className="net-field"><span>Goes</span><NativeSelect className="w-full" value={e.action} onChange={(ev) => update((d) => { d.events[i].action = ev.target.value as "down" | "up"; })}><NativeSelectOption value="down">down</NativeSelectOption><NativeSelectOption value="up">back up</NativeSelectOption></NativeSelect></label>
                     </div>}
                   </div>
                 );
@@ -567,8 +573,8 @@ function ConfirmReplace({ what, onConfirm, onCancel }: { what: string; onConfirm
         <h2 id="confirm-title">Replace the network on the canvas?</h2>
         <p id="confirm-body">The current network will be replaced by {what}. You can get it back with Undo.</p>
         <div className="confirm-actions">
-          <button ref={cancelRef} type="button" className="button button--quiet" onClick={onCancel}>Keep the current network</button>
-          <button type="button" className="button button--primary" onClick={onConfirm}>Replace it</button>
+          <Button ref={cancelRef} type="button" variant="outline" onClick={onCancel}>Keep the current network</Button>
+          <Button type="button" onClick={onConfirm}>Replace it</Button>
         </div>
       </div>
     </div>

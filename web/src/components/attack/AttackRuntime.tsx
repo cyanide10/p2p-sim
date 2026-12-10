@@ -5,6 +5,7 @@ import { AttackMap } from "../AttackMap";
 import { PanelTitle, StatStrip } from "../PagePrimitives";
 import { StateBadge, type BadgeTone } from "../RunBits";
 import { compact, percent, phaseFor, sampleAt, type AttackKind, type AttackNode, type AttackRun, type TargetState } from "../../lib/attack";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 
 const targetCopy: Record<TargetState, string> = {
   secure: "All core services within SLO.",
@@ -136,9 +137,9 @@ export function AttackRuntime({
               aria-label="Campaign time" onChange={(event) => onSeek(Number(event.target.value))} />
             <strong className="attack-playback-time">{clock.toFixed(1)} / {run.config.duration}s</strong>
             <label className="attack-speed"><span>Speed</span>
-              <select value={speed} onChange={(event) => onSpeed(Number(event.target.value))}>
-                {[1, 2, 4, 8].map((value) => <option key={value} value={value}>{value}×</option>)}
-              </select>
+              <NativeSelect size="sm" value={speed} onChange={(event) => onSpeed(Number(event.target.value))}>
+                {[1, 2, 4, 8].map((value) => <NativeSelectOption key={value} value={value}>{value}×</NativeSelectOption>)}
+              </NativeSelect>
             </label>
           </div>
         </div>

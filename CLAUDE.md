@@ -26,4 +26,5 @@ Work in pstack's poteto-mode (`/pstack:poteto-mode`). The pstack session hook st
 
 - Building the node natively (`go build -o ../bin/node`) creates `bin/node`, which can shadow Node.js on `PATH`. Use `/usr/bin/node` or the mise Node.js for `node` and `npx`.
 - Split runs must stay identical to the one-node baseline. Never weaken the "results identical" check.
+- The GUI's controls are shadcn/ui components in `web/src/components/ui/`, restyled for the signal box. The old stylesheet lives in `web/src/styles/signal-box.css` inside a CSS layer below Tailwind utilities, so give new controls utility classes instead of new legacy rules.
 - The GUI's `LIMITS`, `SPLIT_LIMITS`, and `VALUE_LIMITS` in `web/src/lib/network.ts` copy `validate()` in `sim/netsim.py`. Change both together.

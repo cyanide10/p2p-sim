@@ -19,6 +19,8 @@ import { NodesPage } from "./pages/NodesPage";
 import { RunDetailPage } from "./pages/RunDetailPage";
 import { RunsPage } from "./pages/RunsPage";
 import { TrafficPage } from "./pages/TrafficPage";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { Hint } from "./components/Hint";
 
 const subscribeToHash = (callback: () => void) => {
   window.addEventListener("hashchange", callback);
@@ -126,6 +128,7 @@ function App() {
   const connectionTone = mockEnabled ? "clear" : connection === "connected" ? "clear" : connection === "unreachable" ? "danger" : "caution";
 
   return (
+    <TooltipProvider delayDuration={250}>
     <div className="app-shell">
       <a className="skip-link" href="#main">Skip to content</a>
       <header className="topbar">
@@ -146,10 +149,12 @@ function App() {
             <Lamp tone={connectionTone} />
             {mockEnabled ? "Mock data" : CONNECTION_LABEL[connection]}
           </span>
-          <button className={`projector-toggle${presentation ? " is-on" : ""}`} type="button" aria-pressed={presentation}
-            onClick={() => setPresentation((on) => !on)} title="Larger text and heavier chart lines for a projector">
-            <Projector size={16} aria-hidden="true" /><span>Projector</span>
-          </button>
+          <Hint label="Larger text and heavier chart lines for a projector">
+            <button className={`projector-toggle${presentation ? " is-on" : ""}`} type="button" aria-pressed={presentation}
+              onClick={() => setPresentation((on) => !on)}>
+              <Projector size={16} aria-hidden="true" /><span>Projector</span>
+            </button>
+          </Hint>
         </div>
       </header>
       <main className="main-area" id="main" tabIndex={-1}>
@@ -170,6 +175,7 @@ function App() {
         </PageErrorBoundary>
       </main>
     </div>
+    </TooltipProvider>
   );
 }
 

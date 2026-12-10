@@ -1,5 +1,6 @@
 import { Check, Copy } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 
 /** Ghost button that copies a JSON payload to the clipboard and flashes "Copied". Shared by all report screens. */
 export function CopyJsonButton({
@@ -18,9 +19,9 @@ export function CopyJsonButton({
     window.setTimeout(() => setCopied("idle"), 2000);
   };
   return (
-    <button className={`button button--quiet${className ? ` ${className}` : ""}`} type="button" onClick={() => void copy()} aria-live="polite">
+    <Button variant="outline" className={className} type="button" onClick={() => void copy()} aria-live="polite">
       {copied === "copied" ? <Check size={15} /> : <Copy size={15} />}
       {copied === "copied" ? "Copied" : copied === "failed" ? "Copy failed" : label}
-    </button>
+    </Button>
   );
 }

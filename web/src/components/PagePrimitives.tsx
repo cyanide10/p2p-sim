@@ -1,8 +1,13 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
+import { Alert } from "@/components/ui/alert";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Spinner } from "@/components/ui/spinner";
 
 // Shared page shell primitives. Every page composes the same blocks; these
 // components are the single DOM shape for each so CSS can lean on them.
-// Visual styling lives in style.css (.page-heading, .notice, .section-title, ...).
+// Visual styling lives in styles/signal-box.css (.page-heading, .section-title,
+// ...); controls come from shadcn/ui (components/ui), themed in style.css.
 
 /**
  * Page header: a back link when the page sits under another, the title, an
@@ -98,6 +103,8 @@ export function PanelTitle({
 
 type NoticeKind = "error" | "warning" | "info";
 
+const NOTICE_VARIANT = { error: "danger", warning: "caution", info: "active" } as const;
+
 /** Inline message banner. Errors are role="alert", everything else role="status". */
 export function Notice({
   kind,
@@ -109,12 +116,50 @@ export function Notice({
   className?: string;
 }) {
   return (
-    <div
-      className={`notice notice-${kind}${className ? ` ${className}` : ""}`}
+    <Alert
+      variant={NOTICE_VARIANT[kind]}
+      className={`notice${className ? ` ${className}` : ""}`}
       role={kind === "error" ? "alert" : "status"}
     >
-      {children}
-    </div>
+      <div>{children}</div>
+    </Alert>
+  );
+}
+
+/**
+ * A titled section that opens and closes: the title, a muted note beside it,
+ * and a chevron that turns. Built on shadcn's Collapsible; the content is
+ * mounted only while open.
+ */
+export function Disclosure({
+  title,
+  note,
+  open,
+  defaultOpen = false,
+  onOpenChange,
+  children,
+  className,
+}: {
+  title: ReactNode;
+  note?: ReactNode;
+  open?: boolean;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  const [inner, setInner] = useState(defaultOpen);
+  const isOpen = open ?? inner;
+  const change = (next: boolean) => { if (open === undefined) setInner(next); onOpenChange?.(next); };
+  return (
+    <Collapsible open={isOpen} onOpenChange={change} className={`disclosure-block${className ? ` ${className}` : ""}`}>
+      <CollapsibleTrigger className="group/disclosure flex w-full cursor-pointer flex-wrap items-baseline gap-x-3 gap-y-1 rounded-sm text-left text-base font-bold focus-visible:ring-2 focus-visible:ring-ring">
+        <ChevronRight aria-hidden="true" className="size-4 shrink-0 translate-y-0.5 self-start transition-transform duration-150 group-data-[state=open]/disclosure:rotate-90" />
+        <span>{title}</span>
+        {note && <span className="text-sm font-medium text-muted-foreground">{note}</span>}
+      </CollapsibleTrigger>
+      <CollapsibleContent className="pt-4">{children}</CollapsibleContent>
+    </Collapsible>
   );
 }
 
@@ -143,7 +188,7 @@ export function EmptyState({
 export function LoadingState({ children }: { children: string }) {
   return (
     <div className="loading-state" role="status">
-      <span className="spinner" aria-hidden="true" />
+      <Spinner aria-hidden="true" />
       {children}…
     </div>
   );

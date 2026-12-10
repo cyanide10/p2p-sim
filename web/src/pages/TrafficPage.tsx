@@ -13,6 +13,10 @@ import {
   applyEvents, initialTraffic, pruneLeaving, validateTraffic,
   type DelayPoint, type Point, type TrafficEvent, type TrafficState,
 } from "../lib/traffic";
+import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Input } from "@/components/ui/input";
+import { Hint } from "../components/Hint";
 
 type Status = "idle" | "connecting" | "streaming" | "finished" | "stopped" | "error";
 
@@ -332,26 +336,26 @@ export function TrafficPage({ scenario, mockEnabled, query }: { scenario: MockSc
       <form className="traffic-controls" onSubmit={(e) => { e.preventDefault(); if (running) stop(); else start(); }}>
         <div className="traffic-controls-row">
           <NodePicker name="traffic-node" label="Simulated on" pool={nodes} value={node} onChange={setNode} disabled={running} />
-          <div className="segmented" role="group" aria-label="Load presets">
+          <ToggleGroup type="single" variant="outline" spacing={0} aria-label="Load presets" disabled={running}
+            value={presets.find((p) => Number(draft.lambda) === p.lambda && Number(draft.mu) === p.mu)?.label ?? ""}
+            onValueChange={(label) => { const p = presets.find((x) => x.label === label); if (p) setDraft((d) => ({ ...d, lambda: String(p.lambda), mu: String(p.mu) })); }}>
             {presets.map((p) => (
-              <button type="button" key={p.label} disabled={running}
-                aria-pressed={Number(draft.lambda) === p.lambda && Number(draft.mu) === p.mu}
-                onClick={() => setDraft((d) => ({ ...d, lambda: String(p.lambda), mu: String(p.mu) }))}>{p.label}<small>{p.rho}</small></button>
+              <ToggleGroupItem key={p.label} value={p.label}>{p.label}<small className="ml-1.5 font-semibold opacity-70">{p.rho}</small></ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
         </div>
         <div className="traffic-controls-row">
-          <label className="number-field number-field--short"><span className="field-label">Arrival rate λ</span><input type="number" step="any" min={0} value={draft.lambda} disabled={running} onChange={(e) => set("lambda", e.target.value)} /></label>
-          <label className="number-field number-field--short"><span className="field-label">Service rate μ</span><input type="number" step="any" min={0} value={draft.mu} disabled={running} onChange={(e) => set("mu", e.target.value)} /></label>
-          <label className="number-field number-field--short"><span className="field-label">Time units per second</span><input type="number" step="any" min={0} value={draft.speed} disabled={running} onChange={(e) => set("speed", e.target.value)} /></label>
-          <label className="number-field number-field--short"><span className="field-label">Duration</span><input type="number" step="any" min={0} value={draft.duration} disabled={running} onChange={(e) => set("duration", e.target.value)} /></label>
+          <label className="number-field number-field--short"><span className="field-label">Arrival rate λ</span><Input type="number" step="any" min={0} value={draft.lambda} disabled={running} onChange={(e) => set("lambda", e.target.value)} /></label>
+          <label className="number-field number-field--short"><span className="field-label">Service rate μ</span><Input type="number" step="any" min={0} value={draft.mu} disabled={running} onChange={(e) => set("mu", e.target.value)} /></label>
+          <label className="number-field number-field--short"><span className="field-label">Time units per second</span><Input type="number" step="any" min={0} value={draft.speed} disabled={running} onChange={(e) => set("speed", e.target.value)} /></label>
+          <label className="number-field number-field--short"><span className="field-label">Duration</span><Input type="number" step="any" min={0} value={draft.duration} disabled={running} onChange={(e) => set("duration", e.target.value)} /></label>
           <label className="number-field number-field--short"><span className="field-label">Seed</span>
-            <span className="seed-input"><input type="number" step={1} min={0} value={draft.seed} disabled={running} onChange={(e) => set("seed", e.target.value)} />
-              <button type="button" className="icon-button" aria-label="Pick a random seed" title="Pick a random seed" disabled={running} onClick={() => set("seed", String(randomSeed()))}><Dices size={16} aria-hidden="true" /></button></span>
+            <span className="seed-input"><Input type="number" step={1} min={0} value={draft.seed} disabled={running} onChange={(e) => set("seed", e.target.value)} />
+              <Hint label="Pick a random seed"><Button type="button" variant="outline" size="icon" aria-label="Pick a random seed" disabled={running} onClick={() => set("seed", String(randomSeed()))}><Dices size={16} aria-hidden="true" /></Button></Hint></span>
           </label>
-          <button className={`button button--large ${running ? "button--stop" : "button--primary"}`} type="submit" disabled={!running && (errors.length > 0 || !node)}>
+          <Button variant={running ? "stop" : "default"} size="lg" type="submit" disabled={!running && (errors.length > 0 || !node)}>
             {running ? "Stop" : "Start the traffic"}
-          </button>
+          </Button>
         </div>
         <p className="traffic-hint">
           {Number.isFinite(packetsPerSecond) && `About ${packetsPerSecond.toFixed(1)} packets a second on screen`}

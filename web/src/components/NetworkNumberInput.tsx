@@ -1,4 +1,5 @@
 import { useEffect, useId, useState } from "react";
+import { Input } from "@/components/ui/input";
 
 /** Number input that lets users edit freely and commits only valid values. */
 export function NetworkNumberInput({
@@ -26,7 +27,7 @@ export function NetworkNumberInput({
   return (
     <label className="net-field">
       <span>{label}</span>
-      <input
+      <Input
         type="number"
         min={min}
         step={step}
