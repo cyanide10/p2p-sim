@@ -7,7 +7,8 @@ import { LineChart } from "../components/charts/LineChart";
 import { ProgressBar, StateBadge, type BadgeTone } from "../components/RunBits";
 import { ChartLegend } from "./NetworkReport";
 import { lastAtOrBefore, nearestIndex, niceScale, seriesSummary, timeTicks } from "../lib/chart";
-import { pickerNodes, preferredNode, type PickerNode } from "../lib/sharing";
+import { keepOrPrefer, pickerNodes, type PickerNode } from "../lib/sharing";
+import { readPool } from "../components/usePool";
 import type { MockScenario } from "../api/types";
 import {
   applyEvents, initialTraffic, pruneLeaving, validateTraffic,
@@ -246,14 +247,12 @@ export function TrafficPage({ scenario, mockEnabled, query }: { scenario: MockSc
   statusRef.current = status;
 
   useEffect(() => {
-    let active = true;
-    Promise.all([api.getConfig(), api.getCluster()]).then(([config, cluster]) => {
-      if (!active) return;
+    return readPool(api, (config, cluster) => {
       const list = pickerNodes(config.peers, cluster.nodes);
+      setLoadError(null);
       setNodes(list);
-      setNode((current) => current || preferredNode(list, config.local_nodes));
-    }).catch((cause: unknown) => active && setLoadError(cause instanceof Error ? cause.message : "Unable to load nodes."));
-    return () => { active = false; };
+      setNode((current) => keepOrPrefer(list, current, config.local_nodes));
+    }, (cause) => setLoadError(cause instanceof Error ? cause.message : "Unable to load nodes."));
   }, [api]);
 
   // Apply buffered events once per animation frame while a stream runs, then

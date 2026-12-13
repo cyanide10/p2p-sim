@@ -43,3 +43,9 @@ export function preferredNode(list: PickerNode[], localIds: string[] | undefined
     ?? list[0]?.id
     ?? "";
 }
+
+/** current while it is still usable, else the node to preselect. */
+export function keepOrPrefer(list: PickerNode[], current: string, localIds: string[] | undefined): string {
+  const kept = list.find((node) => node.id === current);
+  return kept && isUsable(kept) ? current : preferredNode(list, localIds);
+}
