@@ -6,7 +6,8 @@ import { EmptyState, Notice } from "./PagePrimitives";
 import { StateBadge, type BadgeTone } from "./RunBits";
 import { TopologyCanvas } from "./TopologyCanvas";
 import { prefersReducedMotion, REDUCED_MOTION_STEP_MS } from "../lib/motion";
-import { isUsable, pickerNodes, preferredNode, type PickerNode } from "../lib/sharing";
+import { isUsable, keepOrPrefer, pickerNodes, type PickerNode } from "../lib/sharing";
+import { readPool } from "./usePool";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from "@/components/ui/table";
@@ -69,19 +70,13 @@ function Player({ api, scenario, copies, autoPlay = false, defaultNode, leading 
   const seed = copies[copy]?.seed ?? 0;
 
   useEffect(() => {
-    let active = true;
-    Promise.all([api.getConfig(), api.getCluster()]).then(([config, cluster]) => {
-      if (!active) return;
+    return readPool(api, (config, cluster) => {
       // A machine whose owner switched sharing off refuses live streams from
       // this GUI, so only usable nodes can be picked.
       const list = pickerNodes(config.peers, cluster.nodes);
       setPool(list);
-      setNode((current) => {
-        const kept = list.find((n) => n.id === current);
-        return kept && isUsable(kept) ? current : preferredNode(list, config.local_nodes);
-      });
-    }).catch(() => undefined);
-    return () => { active = false; };
+      setNode((current) => keepOrPrefer(list, current, config.local_nodes));
+    });
   }, [api]);
 
   const play = (from: number, overrides: { speed?: number; seed?: number; node?: string } = {}) => {

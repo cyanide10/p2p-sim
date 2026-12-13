@@ -23,10 +23,17 @@ type Config struct {
 // "busy" and the extra worker retires. The cap only bounds goroutines.
 const MaxWorkersPerPeer = 256
 
+// growAfter is how long a task must run before its worker starts another one
+// beside it. Refusals ("busy", "not sharing") return well within it, even
+// across the internet. A variable so tests can shorten it.
+var growAfter = 500 * time.Millisecond
+
 // Dispatcher runs tasks with an adaptive pool of workers per peer. Each peer
-// starts with one worker; every task it completes while work is still queued
-// adds another, so the pool roughly doubles per task until the peer answers
-// "busy" (all its slots are taken, by this run or any other). A busy or
+// starts with one worker; until the peer first answers "busy" (all its slots
+// are taken, by this run or any other), every task still running after
+// growAfter while work is queued adds another, so a node fills its slots in
+// seconds even when each task takes minutes. After that, every task it completes adds one more
+// try, in case slots freed up. A busy or
 // failing peer sheds workers back down to one, which then backs off and
 // waits for /health as before. Workers pull from a shared queue, so a task
 // that fails on one peer is requeued and picked up by whichever peer is free
@@ -58,6 +65,8 @@ type peerPool struct {
 	mu      sync.Mutex
 	workers int
 	dropped bool // stopped sharing: no new workers
+	checked bool // the first worker has health-checked the peer
+	full    bool // the peer answered busy: its slots are taken
 }
 
 // grow reserves a slot for one more worker, if the pool may have one.
@@ -69,6 +78,33 @@ func (p *peerPool) grow() bool {
 	}
 	p.workers++
 	return true
+}
+
+// growOnStart reserves a worker for the next queued task once a task has
+// been running for growAfter, until the peer has answered busy once. This fills a node's slots as soon
+// as the run starts, even when each task takes minutes.
+func (p *peerPool) growOnStart() bool {
+	p.mu.Lock()
+	full := p.full
+	p.mu.Unlock()
+	return !full && p.grow()
+}
+
+func (p *peerPool) markFull() {
+	p.mu.Lock()
+	p.full = true
+	p.mu.Unlock()
+}
+
+// firstCheck reports whether the caller is the peer's first worker, which
+// health-checks the peer before any task. Later workers are only spawned
+// after a task succeeded there, so they need no check.
+func (p *peerPool) firstCheck() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	first := !p.checked
+	p.checked = true
+	return first
 }
 
 // shrink retires the calling worker unless it is the last one.
@@ -193,6 +229,26 @@ func (d *Dispatcher) worker(ctx context.Context, pool *peerPool, st *runState) {
 	log := d.Logger.With("peer_id", p.ID)
 	streak := 0 // consecutive failures on this peer
 
+	// Check a peer before its first task. A machine that is switched off
+	// does not refuse the connection: the task would hang for the whole
+	// request timeout and use up an attempt. A failed check sends the peer
+	// straight into the backoff below, so it takes no task until it answers.
+	if pool.firstCheck() {
+		if err := d.Client.Health(ctx, p); err != nil {
+			if errors.Is(err, task.ErrNotSharing) {
+				log.Info("peer is not sharing, leaving it out of this run")
+				d.drop(pool, st)
+				return
+			}
+			if ctx.Err() != nil {
+				pool.leave(false)
+				return
+			}
+			log.Info("peer did not answer its health check, holding its tasks back", "error", err)
+			streak = 1
+		}
+	}
+
 	for {
 		// A failing peer stops taking work: it waits with exponential backoff
 		// and only resumes once /health answers. Without this, a dead peer
@@ -233,7 +289,23 @@ func (d *Dispatcher) worker(ctx context.Context, pool *peerPool, st *runState) {
 		tlog.Info("dispatching task")
 		started := time.Now()
 
+		// A task still running after growAfter was accepted (a refusal comes
+		// back sooner): if work is waiting, start the next task beside it
+		// rather than after it, which may be minutes later.
+		var grow *time.Timer
+		grown := make(chan struct{})
+		if streak == 0 {
+			grow = time.AfterFunc(growAfter, func() {
+				defer close(grown)
+				if len(queue) > 0 && pool.growOnStart() {
+					d.spawn(ctx, pool, st)
+				}
+			})
+		}
 		res, err := d.Client.RunTask(ctx, p, t)
+		if grow != nil && !grow.Stop() {
+			<-grown // it already fired: let it finish spawning while this worker still counts
+		}
 		elapsed := time.Since(started)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -269,6 +341,7 @@ func (d *Dispatcher) worker(ctx context.Context, pool *peerPool, st *runState) {
 				// attempt: requeue without charging the task's retry budget.
 				tr.release(t.TaskID)
 				queue <- t
+				pool.markFull()
 				if pool.shrink() {
 					// Its slots are full: this run has found the peer's size.
 					tlog.Debug("node busy, retiring an extra worker")
@@ -303,7 +376,8 @@ func (d *Dispatcher) worker(ctx context.Context, pool *peerPool, st *runState) {
 			"mean_queue_length", res.MeanQueueLength,
 		)
 		st.finishOne()
-		// Work is still waiting and the peer kept up: try one more task on it at once.
+		// Work is still waiting and the peer kept up: try one more task on it at
+		// once, in case slots freed up since it was full.
 		if len(queue) > 0 && pool.grow() {
 			d.spawn(ctx, pool, st)
 		}

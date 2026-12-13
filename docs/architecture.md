@@ -228,7 +228,7 @@ its own kind and passes other IDs to the next handler (`statusOrNext` /
 | `peers` | Loads `peers.yaml` (`[{id,url}]`). The node refuses to start if `NODE_ID` is not listed. |
 | `task` | Task/Result types, `ErrBusy`. |
 | `sim` | Subprocess wrappers. `SimRunner` (one replication for `simulate.py` or `netsim.py --seed`), `Streamer` (M/M/1 SSE), `Network` (`Validate`, `Plan`, `Merge`, `Stream` for netsim). The subprocess gets a minimal env and capped output buffers. |
-| `worker` | `Executor`: a semaphore of `max_concurrent_tasks` slots (default 2). `Execute` and `Acquire` return `ErrBusy` immediately when full; the HTTP layer turns that into **503**. Batch tasks, live streams and PDES partitions share these slots. |
+| `worker` | `Executor`: a semaphore of `max_concurrent_tasks` slots (default 0 = one per CPU the node may use). `Execute` and `Acquire` return `ErrBusy` immediately when full; the HTTP layer turns that into **503**. Batch tasks, live streams and PDES partitions share these slots. |
 | `dispatch` | Coordinator side of replication batches. `GenerateTasks` sets **seed = base_seed + task_index**. `Dispatcher.Run` keeps an adaptive set of workers per peer, all pulling from a shared queue: each peer starts with one, every task it completes while work is waiting adds another, and a 503 (all its slots taken) retires the extra one. Each node therefore fills up to its own `max_concurrent_tasks`, whatever its size, with no configuration on the coordinator. `Dispatcher.RunSerial` keeps one task in flight for the M/M/1 serial baseline. A failure requeues the task and charges an attempt (up to `max_attempts`, default 3). A 503 requeues **without** charging an attempt. A 400 that says the peer refused the task before running it (`invalid scenario:` from its simulator, or `invalid task JSON`) means the peer runs another version: the task is requeued without charge and the peer leaves the run, so one out-of-date node cannot burn every task's attempts. If no peer is left, the remaining tasks fail at once. A failing peer drops back to one worker, which backs off exponentially and must pass `GET /health` before taking more work. `RoutingClient` sends tasks for self through `LocalClient` (in-process) and tasks for others through `HTTPClient` (`POST /task`). `Tracker` holds per-task state. `CoordinatorSlot` means one batch per node. |
 | `batch` | M/M/1 batch manager. Phases: distributed run, then optional `serial_baseline` (same seeds, run serially on the coordinator). The report has mean, stddev and 95% CI against theory (W = 1/(μ−λ), L = ρ/(1−ρ)), a verdict within `tolerance_pct`, tasks per node and speedup. |
 | `netbatch` | Network replication batch manager: same dispatcher, report aggregates per-flow, per-link and per-router metrics with CIs. |
@@ -257,8 +257,9 @@ its own kind and passes other IDs to the next handler (`statusOrNext` /
 | GET | `/resources` | this node's usage from its container cgroup (`internal/resources`, wired in `cmd/node`): slots, CPU, memory, network, PIDs; whole-machine figures outside a container |
 
 ### 4.3 Timeouts (config/node.yaml)
-`request_timeout 30s` must exceed `sim_timeout 25s`, so the executing node
-fails first. Other settings: `health_timeout 2s`, `backoff 500ms → 10s`,
+`request_timeout 11m` must exceed `sim_timeout 10m`, so the executing node
+fails first. Both are long because one copy of an averaged network run may be
+as large as a split run's network (2,000 nodes, 2 million packets). Other settings: `health_timeout 2s`, `backoff 500ms → 10s`,
 `phase_timeout 1h`, `pdes_step_timeout 30s`. The server's `WriteTimeout` is
 the largest of these plus a margin.
 
@@ -510,6 +511,9 @@ and the status reading `complete` before the baseline ran.
    Split runs now use `SPLIT_LIMITS` in `web/src/lib/network.ts`, which
    copies `validate(partitioned=True)` in `sim/netsim.py`: 2,000 hosts and
    routers, 6,000 links, 400 flows, 200 failures and 2,000,000 packets.
+   Since 2026-12-13 averaged network runs use the same limits (`netsim.py
+   --validate --large`, `run_replication`); only watching one copy live keeps
+   the 60-node `LIMITS`, because the browser draws every packet.
 2. **Speedup timing is asymmetric:** the partitioned wall time includes
    starting the workers; the baseline wall time excludes its own start. This
    slightly understates the speedup.

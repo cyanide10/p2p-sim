@@ -9,11 +9,12 @@ import { Notice, PageHeading } from "../components/PagePrimitives";
 import { NetworkRunPanel } from "../components/NetworkRunPanel";
 import { TopologyCanvas, type Selection, type Tool } from "../components/TopologyCanvas";
 import {
-  checkScenario, cloneScenario, needsSplit, eventsByTime, flowSlot, flowSummary, generateGridScenario, generateRegionsScenario, DEFAULT_REGION_OPTIONS, type RegionOptions, nextId, offeredPackets, parseScenario,
+  checkScenario, cloneScenario, tooBigToWatch, eventsByTime, flowSlot, flowSummary, generateGridScenario, generateRegionsScenario, DEFAULT_REGION_OPTIONS, type RegionOptions, nextId, offeredPackets, parseScenario,
   SAMPLES, toWire, type Flow, type FlowPattern, type GridOptions, type Scenario,
 } from "../lib/network";
 import { loadSavedNetwork, saveNetworkScenario } from "../lib/networkStorage";
-import { isUsable, pickerNodes, preferredNode, usableIds, type PickerNode } from "../lib/sharing";
+import { isUsable, keepOrPrefer, pickerNodes, usableIds, type PickerNode } from "../lib/sharing";
+import { readPool } from "../components/usePool";
 import { Button } from "@/components/ui/button";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Hint } from "../components/Hint";
@@ -142,26 +143,23 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
 
   // Fetch pool and coordinator.
   useEffect(() => {
-    let active = true;
-    Promise.all([api.getConfig(), api.getCluster()]).then(([config, cluster]) => {
-      if (!active) return;
+    return readPool(api, (config, cluster) => {
       // Usable: up, and sharing or on this machine.
       const healthy = usableIds(cluster.nodes);
       const list = pickerNodes(config.peers, cluster.nodes);
       setPool(list);
       setParts(Math.max(1, Math.min(healthy.size, sc.nodes.filter((node) => node.kind === "router").length || 1)));
-      const first = preferredNode(list, config.local_nodes);
-      setLiveNode((v) => v || first);
-      setCoordinator((v) => v || first);
-    }).catch(() => undefined);
-    return () => { active = false; };
+      setLiveNode((v) => keepOrPrefer(list, v, config.local_nodes));
+      setCoordinator((v) => keepOrPrefer(list, v, config.local_nodes));
+    });
   }, [api]);
 
   useEffect(() => { setPartitionPlan(null); }, [sc, parts, coordinator]);
 
-  const splitOnly = needsSplit(sc);
-  const errors = checkScenario(sc, splitOnly ? "split" : "single");
-  useEffect(() => { if (splitOnly) setRunMode("split"); }, [splitOnly]);
+  // A network over the live-stream limits can still be averaged or split.
+  const watchBlocked = tooBigToWatch(sc);
+  const errors = checkScenario(sc, watchBlocked ? "split" : "single");
+  useEffect(() => { if (watchBlocked) setRunMode((mode) => (mode === "watch" ? "replicate" : mode)); }, [watchBlocked]);
   const maxParts = Math.min(pool.filter(isUsable).length, sc.nodes.filter((node) => node.kind === "router").length);
   const flowIndex = Object.fromEntries(sc.flows.map((f, i) => [f.id, i]));
   const hosts = sc.nodes.filter((n) => n.kind === "host");
@@ -239,7 +237,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
 
   // ---- Run handlers --------------------------------------------------------
   const startLive = () => {
-    if (splitOnly || errors.length || !liveNode) return;
+    if (watchBlocked || errors.length || !liveNode) return;
     setSelected(null);
     setNotice(null);
     setView("live");
@@ -247,7 +245,7 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
   };
 
   const runCluster = async () => {
-    if (splitOnly || errors.length || !coordinator) return;
+    if (errors.length || !coordinator) return;
     setSubmitting(true);
     setNotice(null);
     try {
@@ -364,9 +362,9 @@ export function NetworkPage({ scenario: mockScenario, focus, sample: sampleId, i
 
       {/* Single Run panel — replaces the old run bar + PDES panel */}
       <NetworkRunPanel
-        mode={splitOnly ? "split" : runMode}
+        mode={watchBlocked && runMode === "watch" ? "replicate" : runMode}
         onMode={setRunMode}
-        splitOnly={splitOnly}
+        watchBlocked={watchBlocked}
         copies={copies}
         onCopies={setCopies}
         seed={seed}

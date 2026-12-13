@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isUsable, preferredNode } from "./sharing";
+import { isUsable, keepOrPrefer, preferredNode } from "./sharing";
 
 describe("isUsable", () => {
   it("skips other machines that are not sharing, but never this machine's node", () => {
@@ -37,5 +37,20 @@ describe("preferredNode with sharing", () => {
       { id: "node-2", healthy: true, sharing: false, local: true },
     ];
     expect(preferredNode(list, undefined)).toBe("node-2");
+  });
+});
+
+describe("keepOrPrefer", () => {
+  const list = [
+    { id: "node-1", healthy: true, local: true },
+    { id: "node-2", healthy: false },
+    { id: "node-3", healthy: true, sharing: true },
+  ];
+  it("keeps a usable choice", () => {
+    expect(keepOrPrefer(list, "node-3", ["node-1"])).toBe("node-3");
+  });
+  it("replaces a node that went down, or no choice yet, with the preferred one", () => {
+    expect(keepOrPrefer(list, "node-2", ["node-1"])).toBe("node-1");
+    expect(keepOrPrefer(list, "", ["node-1"])).toBe("node-1");
   });
 });

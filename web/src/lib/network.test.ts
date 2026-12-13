@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { labelMode, estimateOneNodeSeconds, generateRegionsScenario, ONE_NODE_PACKETS_PER_SECOND, type RegionOptions, needsSplit, SPLIT_LIMITS, type Scenario, eventsByTime, flowSummary, applyNetEvents, playbackSpeeds, playbackBlocker, checkScenario, cloneScenario, generateGridScenario, HOP_MS, initialLive, nextId, offeredPackets, parseRateSchedule, parseScenario, SAMPLES, toWire, type GridOptions, type NetStreamEvent } from "./network";
+import { labelMode, estimateOneNodeSeconds, generateRegionsScenario, ONE_NODE_PACKETS_PER_SECOND, type RegionOptions, tooBigToWatch, SPLIT_LIMITS, type Scenario, eventsByTime, flowSummary, applyNetEvents, playbackSpeeds, playbackBlocker, checkScenario, cloneScenario, generateGridScenario, HOP_MS, initialLive, nextId, offeredPackets, parseRateSchedule, parseScenario, SAMPLES, toWire, type GridOptions, type NetStreamEvent } from "./network";
 
 describe("samples", () => {
   it("are all valid", () => {
-    for (const sample of SAMPLES) expect(checkScenario(sample.scenario, needsSplit(sample.scenario) ? "split" : "single"), sample.id).toEqual([]);
+    for (const sample of SAMPLES) expect(checkScenario(sample.scenario, tooBigToWatch(sample.scenario) ? "split" : "single"), sample.id).toEqual([]);
   });
 
   it("include a backbone that only a split run can take, at 1.5 to 3.5 minutes on one node", () => {
     const backbone = SAMPLES.find((s) => s.id === "backbone");
     expect(backbone?.label).toBe("Large multi-region backbone (split runs)");
-    expect(needsSplit(backbone!.scenario)).toBe(true);
+    expect(tooBigToWatch(backbone!.scenario)).toBe(true);
     expect(checkScenario(backbone!.scenario, "split")).toEqual([]);
     const seconds = estimateOneNodeSeconds(backbone!.scenario);
     expect(seconds).toBeGreaterThanOrEqual(90);
@@ -52,19 +52,19 @@ describe("split-run limits", () => {
     const sc = bigScenario(120);
     expect(checkScenario(sc)).toContain("At most 60 hosts and routers.");
     expect(checkScenario(sc, "split")).toEqual([]);
-    expect(needsSplit(sc)).toBe(true);
+    expect(tooBigToWatch(sc)).toBe(true);
   });
 
   it("still stop at the engine's partitioned limits", () => {
     const sc = bigScenario(1001);
     expect(sc.nodes.length).toBe(2002);
     expect(checkScenario(sc, "split")).toContain(`At most ${SPLIT_LIMITS.nodes.toLocaleString()} hosts and routers.`);
-    expect(needsSplit(sc)).toBe(false);
+    expect(tooBigToWatch(sc)).toBe(false);
   });
 
   it("leave small samples runnable everywhere", () => {
     const wan = SAMPLES.find((s) => s.id === "wan")!.scenario;
-    expect(needsSplit(wan)).toBe(false);
+    expect(tooBigToWatch(wan)).toBe(false);
   });
 
   it("raise the traffic limit to 2,000,000 packets when split", () => {
@@ -119,7 +119,7 @@ describe("multi-region generation", () => {
       expect(sc.nodes.some((n) => n.id === `r${i}-c2` && n.kind === "router")).toBe(true);
     }
     expect(checkScenario(sc, "split")).toEqual([]);
-    expect(needsSplit(sc)).toBe(true);
+    expect(tooBigToWatch(sc)).toBe(true);
   });
 
   it("uses slow links only between the core routers of different regions", () => {
@@ -292,7 +292,7 @@ describe("seek and playback speeds", () => {
 
   it("refuses playback a node would reject", () => {
     for (const sample of SAMPLES) {
-      expect(playbackBlocker(sample.scenario) === null, sample.id).toBe(!needsSplit(sample.scenario));
+      expect(playbackBlocker(sample.scenario) === null, sample.id).toBe(!tooBigToWatch(sample.scenario));
     }
     const backbone = SAMPLES.find((s) => s.id === "backbone")!.scenario;
     expect(playbackBlocker(backbone)).toMatch(/larger than one node can play back/);

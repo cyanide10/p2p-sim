@@ -59,13 +59,25 @@ func (n *Network) command(ctx context.Context, args ...string) *exec.Cmd {
 	return exec.CommandContext(ctx, n.Python, append([]string{n.Script}, args...)...)
 }
 
-// Validate checks a scenario with netsim.py --validate. An invalid scenario
-// returns *ScenarioError.
+// Validate checks a scenario against the live-stream limits with netsim.py
+// --validate. An invalid scenario returns *ScenarioError.
 func (n *Network) Validate(ctx context.Context, scenario []byte) (Summary, error) {
+	return n.validate(ctx, scenario, "--validate")
+}
+
+// BatchValidator checks scenarios for averaged runs, whose copies may be as
+// large as a split run's networks (netsim.py --validate --large).
+type BatchValidator struct{ *Network }
+
+func (v BatchValidator) Validate(ctx context.Context, scenario []byte) (Summary, error) {
+	return v.validate(ctx, scenario, "--validate", "--large")
+}
+
+func (n *Network) validate(ctx context.Context, scenario []byte, args ...string) (Summary, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var out []byte
-	err := pipeLines(ctx, ctx, 15*time.Second, n.command(ctx, "--validate"), scenario, maxStreamLine, func(line []byte) error {
+	err := pipeLines(ctx, ctx, 15*time.Second, n.command(ctx, args...), scenario, maxStreamLine, func(line []byte) error {
 		out = append([]byte(nil), line...)
 		return nil
 	})

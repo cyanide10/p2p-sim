@@ -4,7 +4,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -19,7 +18,6 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/p2p-sim/gateway/internal/aggregate"
@@ -62,18 +60,22 @@ type Options struct {
 type Server struct {
 	opts Options
 
-	// The cluster view is cached briefly: each probe fans out to every node,
-	// and each node's /peers probes every peer in turn.
-	clusterMu   sync.Mutex
-	clusterSnap aggregate.Snapshot
-	clusterAt   time.Time
+	// The cluster view comes from each node's latest probe, refreshed in the
+	// background: each probe fans out to every node, and each node's /peers
+	// probes every peer in turn. An offline node never delays the answer.
+	prober *aggregate.Prober
 }
 
-const clusterCacheFor = time.Second
+const (
+	clusterCacheFor = time.Second
+	// clusterWait bounds how long /api/cluster waits for nodes that have not
+	// answered even once (only right after the gateway starts).
+	clusterWait = 1500 * time.Millisecond
+)
 
 // Handler returns the complete gateway handler with middleware applied.
 func Handler(opts Options) http.Handler {
-	s := &Server{opts: opts}
+	s := &Server{opts: opts, prober: aggregate.NewProber(opts.Nodes, clusterCacheFor, clusterFanout)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.healthz)
 	mux.HandleFunc("GET /api/config", s.config)
@@ -127,17 +129,11 @@ func (s *Server) isLocal(id string) bool {
 }
 
 func (s *Server) cluster(w http.ResponseWriter, r *http.Request) {
-	s.clusterMu.Lock()
-	defer s.clusterMu.Unlock()
-	if s.clusterAt.IsZero() || time.Since(s.clusterAt) >= clusterCacheFor {
-		// Not tied to this caller: others may be waiting for the same probe.
-		s.clusterSnap = aggregate.Cluster(context.WithoutCancel(r.Context()), s.opts.Nodes, s.opts.Peers.Peers(), clusterFanout)
-		for i := range s.clusterSnap.Nodes {
-			s.clusterSnap.Nodes[i].Local = s.isLocal(s.clusterSnap.Nodes[i].ID)
-		}
-		s.clusterAt = time.Now()
+	snap := s.prober.Snapshot(s.opts.Peers.Peers(), clusterWait)
+	for i := range snap.Nodes {
+		snap.Nodes[i].Local = s.isLocal(snap.Nodes[i].ID)
 	}
-	writeJSON(w, http.StatusOK, s.clusterSnap)
+	writeJSON(w, http.StatusOK, snap)
 }
 
 // setSharing switches whether one of this machine's nodes shares its compute
@@ -172,9 +168,7 @@ func (s *Server) setSharing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The next cluster view must show the new setting.
-	s.clusterMu.Lock()
-	s.clusterAt = time.Time{}
-	s.clusterMu.Unlock()
+	s.prober.SetSharing(id, state.Sharing)
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "sharing": state.Sharing})
 }
 

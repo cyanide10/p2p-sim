@@ -14,7 +14,8 @@ import {
   type AttackKind, type AttackRun,
 } from "../lib/attack";
 import { startPolling } from "../lib/poll";
-import { isUsable, pickerNodes, preferredNode, usableIds } from "../lib/sharing";
+import { isUsable, keepOrPrefer, pickerNodes, usableIds } from "../lib/sharing";
+import { readPool } from "../components/usePool";
 
 export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario }) {
   const api = useMemo(() => createApiClient(mockScenario), [mockScenario]);
@@ -62,25 +63,23 @@ export function AttackPage({ scenario: mockScenario }: { scenario: MockScenario 
   const remoteConfig = remote?.config ?? null;
 
   useEffect(() => {
-    let active = true;
-    Promise.all([api.getConfig(), api.getCluster()]).then(([config, cluster]) => {
-      if (!active) return;
+    let warned = false;
+    return readPool(api, (config, cluster) => {
       // Usable: up, and sharing or on this machine.
       const healthy = usableIds(cluster.nodes);
       const list = pickerNodes(config.peers, cluster.nodes);
       setPool(list);
-      setCoordinator((current) => current || preferredNode(list, config.local_nodes));
+      setCoordinator((current) => keepOrPrefer(list, current, config.local_nodes));
       if (healthy.size > 0 && !modeChosen.current) setMode("worker");
       setParts((current) => Math.max(1, Math.min(current, Math.max(1, healthy.size))));
-    }).catch((cause: unknown) => {
-      if (active) {
-        setNotice({
-          kind: "info",
-          text: `Node pool unavailable; the local campaign remains available. ${cause instanceof Error ? cause.message : ""}`.trim(),
-        });
-      }
+    }, (cause) => {
+      if (warned) return;
+      warned = true;
+      setNotice({
+        kind: "info",
+        text: `Node pool unavailable; the local campaign remains available. ${cause instanceof Error ? cause.message : ""}`.trim(),
+      });
     });
-    return () => { active = false; };
   }, [api]);
 
   useEffect(() => {

@@ -78,7 +78,7 @@ func (e *PeerError) Error() string {
 	return fmt.Sprintf("peer returned HTTP %d: %s", e.StatusCode, e.Message)
 }
 
-const maxResponseBytes = 1 << 20
+const maxResponseBytes = 16 << 20 // a network copy's metrics, like sim.maxStdoutBytes
 
 func (c *HTTPClient) RunTask(ctx context.Context, p peers.Peer, t Task) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.RequestTimeout)

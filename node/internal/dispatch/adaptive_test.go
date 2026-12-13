@@ -162,3 +162,24 @@ func TestOnlyPreRunRejectionsCountAsRejected(t *testing.T) {
 		t.Error("only a 400 is a rejection")
 	}
 }
+
+func TestSlowTasksFillSlotsAtOnce(t *testing.T) {
+	// Tasks long enough that waiting for one to finish before growing would
+	// run them one or two at a time.
+	old := growAfter
+	growAfter = 20 * time.Millisecond
+	t.Cleanup(func() { growAfter = old })
+	c := newSlotClient(150*time.Millisecond, map[string]int{"big": 8})
+	tr := NewTracker(GenerateTasks("b", 8, 1, testParams))
+	start := time.Now()
+	runWithTimeout(t, newDispatcher(c), peerList("big"), tr)
+	if got := tr.Counts().Complete; got != 8 {
+		t.Fatalf("complete = %d", got)
+	}
+	if c.peak["big"] != 8 {
+		t.Fatalf("peak in flight = %d; want all 8 slots used from the start", c.peak["big"])
+	}
+	if took := time.Since(start); took > 600*time.Millisecond {
+		t.Fatalf("8 tasks on 8 slots took %v; they should run side by side", took)
+	}
+}
