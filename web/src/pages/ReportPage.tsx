@@ -11,6 +11,7 @@ import { ReportToolbar } from "../components/ReportHeader";
 import { Fact, Facts, Lamp, SeedPlate, ASPECT_WORD, SignalHead, aspectFor } from "../components/Signals";
 import { WorkPerNode } from "../components/WorkPerNode";
 import { runHref } from "../lib/routes";
+import { LIVE_REPORT_MS, reportStillRunning } from "../lib/status";
 
 import { verdictSentence } from "../lib/verdict";
 import { formatDuration, formatNumber, formatPercent, formatSpeedup } from "../lib/format";
@@ -83,15 +84,32 @@ export function ReportPage({ runId, scenario }: { runId: string; scenario: MockS
     api.getRun(runId).then((nextRecord) => {
       if (active) setRecord(nextRecord);
     }).catch(() => undefined);
-    api.getReport(runId).then((nextReport) => {
-      if (active) setReport(nextReport);
-    }).catch((cause: unknown) => {
-      if (active) setError({
-        message: cause instanceof Error ? cause.message : "Could not load the report.",
-        status: cause instanceof ApiError ? cause.status : null,
+    // While the run is going, fetch the report again every few seconds: its
+    // estimates are rebuilt from every copy finished so far, so the numbers,
+    // ranges and charts fill in live. The last report stays on screen between
+    // fetches, and a failed refresh keeps it rather than replacing it.
+    let loaded = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      api.getReport(runId).then((nextReport) => {
+        if (!active) return;
+        loaded = true;
+        setReport(nextReport);
+        if (reportStillRunning(nextReport)) timer = setTimeout(load, LIVE_REPORT_MS);
+      }).catch((cause: unknown) => {
+        if (!active) return;
+        if (loaded) {
+          timer = setTimeout(load, LIVE_REPORT_MS);
+          return;
+        }
+        setError({
+          message: cause instanceof Error ? cause.message : "Could not load the report.",
+          status: cause instanceof ApiError ? cause.status : null,
+        });
       });
-    });
-    return () => { active = false; };
+    };
+    load();
+    return () => { active = false; clearTimeout(timer); };
   }, [api, runId]);
 
   if (error) {
