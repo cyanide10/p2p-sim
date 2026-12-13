@@ -89,6 +89,22 @@ func (d *Dispatcher) worker(ctx context.Context, p peers.Peer, queue chan Task, 
 	log := d.Logger.With("peer_id", p.ID)
 	streak := 0 // consecutive failures on this peer
 
+	// Check a peer before its first task. A machine that is switched off
+	// does not refuse the connection: the task would hang for the whole
+	// request timeout and use up an attempt. A failed check sends the peer
+	// straight into the backoff below, so it takes no task until it answers.
+	if err := d.Client.Health(ctx, p); err != nil {
+		if errors.Is(err, task.ErrNotSharing) {
+			log.Info("peer is not sharing, leaving it out of this run")
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		log.Info("peer did not answer its health check, holding its tasks back", "error", err)
+		streak = 1
+	}
+
 	for {
 		// A failing peer stops taking work: it waits with exponential backoff
 		// and only resumes once /health answers. Without this, a dead peer

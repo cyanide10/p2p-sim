@@ -171,14 +171,43 @@ func TestDeadPeerTasksAreReassigned(t *testing.T) {
 	if c.Complete != 30 || c.Failed != 0 {
 		t.Fatalf("counts = %+v", c)
 	}
-	// Backoff + health gating means the dead peer takes exactly one task.
-	if f.calls["p2"] != 1 {
-		t.Errorf("dead peer received %d tasks, want 1", f.calls["p2"])
+	// The first health check keeps a peer that is already down from taking
+	// any task, so it costs no attempt.
+	if f.calls["p2"] != 0 {
+		t.Errorf("dead peer received %d tasks, want 0", f.calls["p2"])
+	}
+	if c.FailedAttempts != 0 {
+		t.Errorf("failed attempts = %d, want 0", c.FailedAttempts)
 	}
 	for _, r := range tr.Results() {
 		if r.PeerID == "p2" {
 			t.Fatalf("result attributed to dead peer: %+v", r)
 		}
+	}
+}
+
+func TestPeerDownAtStartJoinsOnceHealthy(t *testing.T) {
+	f := newFake()
+	f.healthy["p2"] = false
+	f.run["p1"] = func(t Task, _ int) (Result, error) {
+		time.Sleep(5 * time.Millisecond)
+		return okResult(t), nil
+	}
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		f.mu.Lock()
+		f.healthy["p2"] = true
+		f.mu.Unlock()
+	}()
+	tr := NewTracker(GenerateTasks("b", 40, 1, testParams))
+	runWithTimeout(t, newDispatcher(f), peerList("p1", "p2"), tr)
+	if c := tr.Counts(); c.Complete != 40 || c.FailedAttempts != 0 {
+		t.Fatalf("counts = %+v", c)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.calls["p2"] == 0 {
+		t.Error("a peer that came up during the run never took a task")
 	}
 }
 
