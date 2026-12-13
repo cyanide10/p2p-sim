@@ -48,7 +48,9 @@ from typing import Any, Callable
 
 import simpy
 
-# Limits keep one replication within the node's per-task time budget.
+# Limits for a copy that is streamed live (and the default for validate()).
+# Averaged and split runs use validate(partitioned=True): 2,000 nodes,
+# 6,000 links, 400 flows, 200 events and 2,000,000 offered packets.
 MAX_NODES = 60
 MAX_LINKS = 120
 MAX_FLOWS = 40
@@ -1044,7 +1046,9 @@ class PartitionWorker:
 
 
 def run_replication(scenario: Any, seed: int) -> dict:
-    sc = validate(scenario)
+    # One copy of an averaged run: nodes have no memory cap, so it takes the
+    # same large networks as a split run.
+    sc = validate(scenario, partitioned=True)
     started = time.perf_counter()
     net = Network(sc, seed, simpy.Environment())
     net.run()
@@ -1120,6 +1124,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--parts", type=int, default=1, help="plan: number of router partitions")
     parser.add_argument("--speed", type=float, default=1.0)
     parser.add_argument("--start", type=float, default=0.0, help="streaming: begin playback at this simulated time")
+    parser.add_argument("--large", action="store_true",
+                        help="validate: check against the averaged/split-run limits, not the live-stream ones")
     args = parser.parse_args(argv)
     if args.partition:
         return _partition_protocol()
@@ -1137,13 +1143,13 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
     try:
-        raw = json.loads(sys.stdin.read(1 << 20) or "null")
+        raw = json.loads(sys.stdin.read(8 << 20) or "null")
     except json.JSONDecodeError as exc:
         print(f"invalid scenario: not JSON ({exc})", file=sys.stderr)
         return 1
     try:
         if args.validate:
-            sc = validate(raw)
+            sc = validate(raw, partitioned=args.large)
             peak = sum(peak_rate(f) for f in sc["flows"].values())
             _write({"ok": True, "nodes": len(sc["nodes"]), "links": len(sc["links"]), "flows": len(sc["flows"]),
                     "offered_packets": round(peak * sc["duration"]), "peak_rate": peak})

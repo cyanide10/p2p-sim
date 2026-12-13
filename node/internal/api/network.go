@@ -41,7 +41,7 @@ func NetworkHandler(m *netbatch.Manager, netsim NetworkSim, slots SlotAcquirer, 
 
 	mux.HandleFunc("POST /netrun", func(w http.ResponseWriter, r *http.Request) {
 		var req netbatch.Request
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxScenarioBodyBytes))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&req); err != nil {
 			writeJSON(w, http.StatusBadRequest, errorBody{Error: "invalid request JSON: " + err.Error()})

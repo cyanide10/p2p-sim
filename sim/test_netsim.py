@@ -17,6 +17,7 @@ from netsim import (
     ScenarioError,
     _entity_rng,
     compute_routes,
+    main,
     merge_partition_states,
     partition_plan,
     path_of,
@@ -463,3 +464,29 @@ def test_hop_limit_carries_across_partitions():
     single = _partitioned_metrics(scenario, 1, 1)  # over the 60-node replication limit, so run it as one partition
     assert single["totals"]["delivered"] == 0  # every packet hits the hop limit
     assert _partitioned_metrics(scenario, 3, 1) == single
+
+
+def _star(hosts: int) -> dict:
+    """One router with many hosts: past the live-stream limits, within the large ones."""
+    nodes = [{"id": "r", "kind": "router"}] + [{"id": f"h{i}", "kind": "host"} for i in range(hosts)]
+    links = [{"id": f"l{i}", "a": f"h{i}", "b": "r", "bandwidth": 1000, "delay": 0.001, "buffer": 50}
+             for i in range(hosts)]
+    flows = [{"id": "f", "src": "h0", "dst": "h1", "rate": 5}]
+    return {"duration": 5, "nodes": nodes, "links": links, "flows": flows}
+
+
+def test_averaged_copies_take_networks_too_big_to_stream():
+    sc = _star(70)
+    with pytest.raises(ScenarioError):
+        validate(sc)
+    assert run_replication(sc, 1)["metrics"]["flows"]["f"]["sent"] > 0
+
+
+def test_validate_cli_large_flag(capsys, monkeypatch):
+    import io
+    sc = json.dumps(_star(70))
+    monkeypatch.setattr("sys.stdin", io.StringIO(sc))
+    assert main(["--validate"]) == 1
+    monkeypatch.setattr("sys.stdin", io.StringIO(sc))
+    assert main(["--validate", "--large"]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["nodes"] == 71

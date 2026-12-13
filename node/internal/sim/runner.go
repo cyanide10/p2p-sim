@@ -34,7 +34,7 @@ type CommandRunner interface {
 // these limits is dropped so a misbehaving script cannot exhaust node memory
 // (and oversized stderr is not echoed back to callers).
 const (
-	maxStdoutBytes = 1 << 20 // network metrics can be tens of KiB
+	maxStdoutBytes = 16 << 20 // metrics of a 2,000-node network run to megabytes
 	maxStderrBytes = 4 << 10
 )
 

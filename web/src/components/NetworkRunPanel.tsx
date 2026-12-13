@@ -15,7 +15,8 @@ interface Props {
   /** Which mode is active: watch one copy, replicate across nodes, or split across nodes. */
   mode: "watch" | "replicate" | "split";
   onMode: (mode: "watch" | "replicate" | "split") => void;
-  splitOnly: boolean;
+  /** Too big to watch live; it can still be averaged or split. */
+  watchBlocked: boolean;
   copies: number;
   onCopies: (value: number) => void;
   seed: number;
@@ -61,7 +62,7 @@ const MODES: Array<{ id: "watch" | "replicate" | "split"; label: string; hint: s
 ];
 
 export function NetworkRunPanel({
-  mode, onMode, splitOnly, copies, onCopies, seed, onSeed, node, onNode, pool,
+  mode, onMode, watchBlocked, copies, onCopies, seed, onSeed, node, onNode, pool,
   parts, onParts, baseline, onBaseline, coordinator, onCoordinator, maxParts, healthyCount,
   partitionPlan, planning, submitting, hasErrors, offeredPackets, notice,
   onStartWatch, onRunReplicate, onPreviewSplit, onRunSplit, onGenerate, grid, onGrid, regions, onRegions, onGenerateRegions,
@@ -76,7 +77,7 @@ export function NetworkRunPanel({
       <Tabs value={mode} onValueChange={(value) => { if (!viewLocked) onMode(value as typeof mode); }} className="gap-0">
       <TabsList variant="line" className="run-panel-modes w-full justify-start gap-7 px-6 max-md:gap-3 max-md:px-3" aria-label="How to run it">
         {MODES.map((item) => (
-          <TabsTrigger key={item.id} value={item.id} className="flex-none max-md:flex-1 max-md:whitespace-normal max-md:text-sm" disabled={(viewLocked || splitOnly) && mode !== item.id}>
+          <TabsTrigger key={item.id} value={item.id} className="flex-none max-md:flex-1 max-md:whitespace-normal max-md:text-sm" disabled={(viewLocked && mode !== item.id) || (watchBlocked && item.id === "watch")}>
             {item.label}
           </TabsTrigger>
         ))}
@@ -84,7 +85,7 @@ export function NetworkRunPanel({
 
       <TabsContent value={mode} className="run-panel-body">
         <p className="run-panel-hint">{active.hint}</p>
-        {splitOnly && <p className="run-panel-hint">This network is too big to run on one node at once. Split it across the pool.</p>}
+        {watchBlocked && <p className="run-panel-hint">This network is too big to watch live. Average many copies or split one copy across the pool.</p>}
         <div className="run-panel-controls">
           {mode === "watch"
             ? <NodePicker name="net-live-node" label="Simulated on" pool={pool} value={node} onChange={onNode} disabled={viewLocked} />

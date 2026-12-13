@@ -239,8 +239,9 @@ its own kind and passes other IDs to the next handler (`statusOrNext` /
 | GET | `/resources` | this node's usage from its container cgroup (`internal/resources`, wired in `cmd/node`): slots, CPU, memory, network, PIDs; whole-machine figures outside a container |
 
 ### 4.3 Timeouts (config/node.yaml)
-`request_timeout 30s` must exceed `sim_timeout 25s`, so the executing node
-fails first. Other settings: `health_timeout 2s`, `backoff 500ms → 10s`,
+`request_timeout 11m` must exceed `sim_timeout 10m`, so the executing node
+fails first. Both are long because one copy of an averaged network run may be
+as large as a split run's network (2,000 nodes, 2 million packets). Other settings: `health_timeout 2s`, `backoff 500ms → 10s`,
 `phase_timeout 1h`, `pdes_step_timeout 30s`. The server's `WriteTimeout` is
 the largest of these plus a margin.
 
@@ -472,6 +473,9 @@ and the status reading `complete` before the baseline ran.
    Split runs now use `SPLIT_LIMITS` in `web/src/lib/network.ts`, which
    copies `validate(partitioned=True)` in `sim/netsim.py`: 2,000 hosts and
    routers, 6,000 links, 400 flows, 200 failures and 2,000,000 packets.
+   Since 2026-12-13 averaged network runs use the same limits (`netsim.py
+   --validate --large`, `run_replication`); only watching one copy live keeps
+   the 60-node `LIMITS`, because the browser draws every packet.
 2. **Speedup timing is asymmetric:** the partitioned wall time includes
    starting the workers; the baseline wall time excludes its own start. This
    slightly understates the speedup.
