@@ -17,6 +17,7 @@ from netsim import (
     ScenarioError,
     _entity_rng,
     compute_routes,
+    main,
     merge_partition_states,
     partition_plan,
     path_of,
@@ -463,3 +464,152 @@ def test_hop_limit_carries_across_partitions():
     single = _partitioned_metrics(scenario, 1, 1)  # over the 60-node replication limit, so run it as one partition
     assert single["totals"]["delivered"] == 0  # every packet hits the hop limit
     assert _partitioned_metrics(scenario, 3, 1) == single
+
+
+def _star(hosts: int) -> dict:
+    """One router with many hosts: past the live-stream limits, within the large ones."""
+    nodes = [{"id": "r", "kind": "router"}] + [{"id": f"h{i}", "kind": "host"} for i in range(hosts)]
+    links = [{"id": f"l{i}", "a": f"h{i}", "b": "r", "bandwidth": 1000, "delay": 0.001, "buffer": 50}
+             for i in range(hosts)]
+    flows = [{"id": "f", "src": "h0", "dst": "h1", "rate": 5}]
+    return {"duration": 5, "nodes": nodes, "links": links, "flows": flows}
+
+
+def test_averaged_copies_take_networks_too_big_to_stream():
+    sc = _star(70)
+    with pytest.raises(ScenarioError):
+        validate(sc)
+    assert run_replication(sc, 1)["metrics"]["flows"]["f"]["sent"] > 0
+
+
+def test_validate_cli_large_flag(capsys, monkeypatch):
+    import io
+    sc = json.dumps(_star(70))
+    monkeypatch.setattr("sys.stdin", io.StringIO(sc))
+    assert main(["--validate"]) == 1
+    monkeypatch.setattr("sys.stdin", io.StringIO(sc))
+    assert main(["--validate", "--large"]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["nodes"] == 71
+
+
+def _eot_partitioned_metrics(scenario, parts, seed, plan=None):
+    """Step like the coordinator does with EOTs: as far as every partition's bound allows.
+
+    Also checks the bound itself: no partition sends a record that starts
+    before the EOT it reported at the end of the previous step, or before the
+    arrival of a record delivered to it in this step (which can cause a send).
+    """
+    sc = validate(scenario, partitioned=True)
+    plan = plan or partition_plan(sc, parts)
+    lookahead, windows = plan["lookahead"], plan["windows"]
+    workers = [PartitionWorker(scenario, plan, part, seed) for part in range(parts)]
+    inbound = [[] for _ in range(parts)]
+    eots, done, rounds = None, 0, 0
+    while done < windows:
+        target = done + 1
+        if eots is not None:
+            earliest = min(eots + [r["arrive"] for box in inbound for r in box])
+            horizon = earliest + lookahead - 1e-9
+            safe = math.floor(horizon / lookahead)
+            while safe > 0 and lookahead * safe > horizon:
+                safe -= 1
+            target = max(target, min(safe, windows))
+        until = min(sc["duration"], lookahead * target)
+        replies = [worker.step(until, inbound[part]) for part, worker in enumerate(workers)]
+        rounds += 1
+        next_inbound = [[] for _ in range(parts)]
+        for part, reply in enumerate(replies):
+            for record in reply["outbound"]:
+                if eots is not None:
+                    bound = min([eots[part]] + [r["arrive"] for r in inbound[part]])
+                    assert record["start"] >= bound, (record, bound)
+                assert record["arrive"] >= until - 1e-12
+                next_inbound[plan["assignment"][record["to"]]].append(record)
+        inbound = next_inbound
+        eots = [reply["eot"] for reply in replies]
+        assert all(until <= eot <= sc["duration"] for eot in eots)
+        done = target
+        if until >= sc["duration"]:
+            break
+    states = [worker.finish()["state"] for worker in workers]
+    return merge_partition_states(scenario, states), rounds, windows
+
+
+def _sparse_sites():
+    """Three sites whose WAN traffic comes in rare bursts, so the cut is mostly quiet."""
+    scenario = _three_sites()
+    for flow in scenario["flows"]:
+        if "to" in flow["id"]:
+            flow["pattern"] = {"type": "onoff", "on_mean": 0.2, "off_mean": 4}
+        else:
+            flow["rate"] = 2
+    return scenario
+
+
+@pytest.mark.parametrize("make", [_three_sites, _sparse_sites])
+@pytest.mark.parametrize("parts", [2, 3])
+def test_eot_stepping_matches_single_process(make, parts):
+    scenario = make()
+    single = run_replication(scenario, 4)["metrics"]
+    metrics, rounds, windows = _eot_partitioned_metrics(scenario, parts, 4)
+    assert metrics == single
+    assert rounds <= windows
+
+
+def test_eot_stepping_skips_quiet_windows():
+    metrics, rounds, windows = _eot_partitioned_metrics(_sparse_sites(), 3, 4)
+    assert rounds < windows / 2
+
+
+def test_eot_holds_with_failures_and_partitions_of_diamond():
+    scenario = copy.deepcopy(DIAMOND)
+    scenario["duration"] = 80
+    for link in scenario["links"]:
+        link.update(bandwidth=10, delay=0.2)
+    baseline = run_replication(scenario, 11)["metrics"]
+    for parts in (2, 3, 4):
+        assert _eot_partitioned_metrics(scenario, parts, 11)[0] == baseline
+
+
+def test_eot_is_the_run_end_when_nothing_can_reach_the_cut():
+    """A partition whose traffic never reaches a cut link reports the run's end."""
+    scenario = _three_sites()
+    scenario["flows"] = [f for f in scenario["flows"] if f["id"] == "blocal"]
+    scenario["events"] = []
+    sc = validate(scenario, partitioned=True)
+    plan = partition_plan(sc, 3)
+    part = plan["assignment"]["ar0"]
+    worker = PartitionWorker(scenario, plan, part, 1)  # site a sends nothing at all
+    assert worker.step(1.0, [])["eot"] == scenario["duration"]
+
+
+def test_window_cost_plan_cuts_only_slow_links_even_when_unbalanced():
+    sc = validate(_three_sites(), partitioned=True)
+    plain = partition_plan(sc, 2)
+    assert plain["lookahead"] < 0.01  # balance first: one site is split over a fast link
+    costed = partition_plan(sc, 2, window_cost=0.05)
+    assert set(costed["cut_links"]) <= {"wanab", "wanbc", "wanca"}
+    assert costed["lookahead"] == pytest.approx(0.001 + 0.04)
+    assert sorted(costed["load"]) == [3, 6]
+    assert costed["window_cost"] == 0.05
+    assert costed == partition_plan(sc, 2, window_cost=0.05)
+    assert "window_cost" not in plain
+    # The unbalanced plan still runs to the single-process result.
+    single = run_replication(_three_sites(), 9)["metrics"]
+    assert _eot_partitioned_metrics(_three_sites(), 2, 9, plan=costed)[0] == single
+
+
+def test_window_cost_zero_prefers_balance():
+    sc = validate(_three_sites(), partitioned=True)
+    plan = partition_plan(sc, 3, window_cost=0.0)
+    assert plan["load"] == [3, 3, 3]
+
+
+def test_plan_cli_takes_a_window_cost():
+    proc = subprocess.run([sys.executable, str(SCRIPT), "--plan", "--parts", "2", "--window-cost", "0.05"],
+                          input=json.dumps(_three_sites()), capture_output=True, text=True, check=True)
+    plan = json.loads(proc.stdout)
+    assert plan["window_cost"] == 0.05 and sorted(plan["load"]) == [3, 6]
+    bad = subprocess.run([sys.executable, str(SCRIPT), "--plan", "--parts", "2", "--window-cost", "-1"],
+                         input=json.dumps(_three_sites()), capture_output=True, text=True)
+    assert bad.returncode == 1 and "window cost" in bad.stderr

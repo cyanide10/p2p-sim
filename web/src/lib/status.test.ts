@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { RunStatus } from "../api/types";
-import { batchStatus } from "./status";
+import type { RunReport, RunStatus } from "../api/types";
+import { batchStatus, reportStillRunning } from "./status";
 
 const counts = { batch_id: "b", coordinator: "node-1", state: "complete", phase: "complete", replications: 30,
   pending: 0, assigned: 0, complete: 30, failed: 0, failed_attempts: 0, elapsed_seconds: 20.6 } as const;
@@ -21,5 +21,15 @@ describe("batchStatus", () => {
       simulated_time: 1, windows_done: 1, windows_total: 10, partitions: {} } as RunStatus;
     expect(batchStatus(pdes)).toBeNull();
     expect(batchStatus(null)).toBeNull();
+  });
+});
+
+describe("reportStillRunning", () => {
+  it("is true only for provisional reports", () => {
+    expect(reportStillRunning(null)).toBe(false);
+    expect(reportStillRunning({ kind: "network", state: "running", verdict: "PENDING" } as unknown as RunReport)).toBe(true);
+    expect(reportStillRunning({ verdict: "PENDING", state: "complete" } as unknown as RunReport)).toBe(true);
+    expect(reportStillRunning({ kind: "network", state: "complete", verdict: "COMPLETE" } as unknown as RunReport)).toBe(false);
+    expect(reportStillRunning({ verdict: "PASS", state: "complete" } as unknown as RunReport)).toBe(false);
   });
 });

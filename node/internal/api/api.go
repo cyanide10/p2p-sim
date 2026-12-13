@@ -26,6 +26,11 @@ import (
 
 const maxBodyBytes = 1 << 20
 
+// maxScenarioBodyBytes bounds bodies that carry a network scenario (POST
+// /netrun, and POST /task for its copies): the gateway accepts scenarios of
+// up to 4 MiB, plus room for the rest of the request.
+const maxScenarioBodyBytes = (4 << 20) + (64 << 10)
+
 // TaskExecutor runs one task on this node. Implemented by worker.Executor.
 type TaskExecutor interface {
 	Execute(ctx context.Context, t task.Task) (task.Result, error)
@@ -153,7 +158,7 @@ func NewHandler(m *batch.Manager, nodeID string, peerList []peers.Peer, client d
 
 	mux.HandleFunc("POST /task", func(w http.ResponseWriter, r *http.Request) {
 		var t task.Task
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxScenarioBodyBytes))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&t); err != nil {
 			writeJSON(w, http.StatusBadRequest, taskErrorBody{Error: "invalid task JSON: " + err.Error()})

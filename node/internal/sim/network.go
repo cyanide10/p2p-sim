@@ -39,6 +39,8 @@ type PartitionPlan struct {
 	Lookahead  float64        `json:"lookahead"`
 	Windows    int            `json:"windows"`
 	Load       []int          `json:"load"`
+	// WindowCost is the per-window cost (seconds) the plan was chosen for, when one was given.
+	WindowCost *float64 `json:"window_cost,omitempty"`
 }
 
 // Network runs sim/netsim.py for validation and live streams. Scenarios
@@ -57,13 +59,25 @@ func (n *Network) command(ctx context.Context, args ...string) *exec.Cmd {
 	return exec.CommandContext(ctx, n.Python, append([]string{n.Script}, args...)...)
 }
 
-// Validate checks a scenario with netsim.py --validate. An invalid scenario
-// returns *ScenarioError.
+// Validate checks a scenario against the live-stream limits with netsim.py
+// --validate. An invalid scenario returns *ScenarioError.
 func (n *Network) Validate(ctx context.Context, scenario []byte) (Summary, error) {
+	return n.validate(ctx, scenario, "--validate")
+}
+
+// BatchValidator checks scenarios for averaged runs, whose copies may be as
+// large as a split run's networks (netsim.py --validate --large).
+type BatchValidator struct{ *Network }
+
+func (v BatchValidator) Validate(ctx context.Context, scenario []byte) (Summary, error) {
+	return v.validate(ctx, scenario, "--validate", "--large")
+}
+
+func (n *Network) validate(ctx context.Context, scenario []byte, args ...string) (Summary, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var out []byte
-	err := pipeLines(ctx, ctx, 15*time.Second, n.command(ctx, "--validate"), scenario, maxStreamLine, func(line []byte) error {
+	err := pipeLines(ctx, ctx, 15*time.Second, n.command(ctx, args...), scenario, maxStreamLine, func(line []byte) error {
 		out = append([]byte(nil), line...)
 		return nil
 	})
@@ -83,6 +97,20 @@ func (n *Network) Validate(ctx context.Context, scenario []byte) (Summary, error
 
 // Plan validates a partitioned scenario and returns its deterministic plan.
 func (n *Network) Plan(ctx context.Context, scenario []byte, parts int) (PartitionPlan, error) {
+	return n.plan(ctx, scenario, parts, -1)
+}
+
+// PlanForCost plans for the time one lock-step window costs between the
+// nodes (windowCost seconds, mostly their round trip): the planner then
+// trades partition balance against window count to minimize wall time.
+func (n *Network) PlanForCost(ctx context.Context, scenario []byte, parts int, windowCost float64) (PartitionPlan, error) {
+	if !(windowCost >= 0 && windowCost <= 10) {
+		return PartitionPlan{}, &ScenarioError{Msg: "window cost must be between 0 and 10 seconds"}
+	}
+	return n.plan(ctx, scenario, parts, windowCost)
+}
+
+func (n *Network) plan(ctx context.Context, scenario []byte, parts int, windowCost float64) (PartitionPlan, error) {
 	if parts < 1 {
 		return PartitionPlan{}, &ScenarioError{Msg: "parts must be a positive integer"}
 	}
@@ -90,6 +118,9 @@ func (n *Network) Plan(ctx context.Context, scenario []byte, parts int) (Partiti
 	defer cancel()
 	var out []byte
 	args := []string{"--plan", "--parts", strconv.Itoa(parts)}
+	if windowCost >= 0 {
+		args = append(args, "--window-cost", strconv.FormatFloat(windowCost, 'g', -1, 64))
+	}
 	err := pipeLines(ctx, ctx, 15*time.Second, n.command(ctx, args...), scenario, maxStreamLine, func(line []byte) error {
 		out = append([]byte(nil), line...)
 		return nil

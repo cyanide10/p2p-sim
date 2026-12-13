@@ -62,7 +62,9 @@ export interface GridOptions {
   seed: number;
 }
 
-// Mirrors netsim.py's limits.
+// Mirrors netsim.py's limits. LIMITS (validate()) apply to watching one copy
+// live; SPLIT_LIMITS (validate(partitioned=True)) apply to averaged and split
+// runs, whose copies may be large now that nodes have no memory cap.
 export const LIMITS = { nodes: 60, links: 120, flows: 40, events: 60, duration: 3600, offered: 150_000, streamRate: 150, streamWallSeconds: 3600 };
 const SINGLE_LIMITS = LIMITS;
 export const VALUE_LIMITS = { rate: 100_000, capacity: 1_000_000, buffer: 10_000, delay: 60 };
@@ -422,7 +424,8 @@ export function checkScenario(sc: Scenario, limits: "single" | "split" = "single
   return errors;
 }
 
-export function needsSplit(sc: Scenario): boolean {
+/** The network is too big to watch live but may be averaged or split. */
+export function tooBigToWatch(sc: Scenario): boolean {
   return checkScenario(sc).length > 0 && checkScenario(sc, "split").length === 0;
 }
 
@@ -756,6 +759,18 @@ export function applyNetEvents(state: NetLiveState, events: NetStreamEvent[], no
 
 export function dropLabel(reason: string): string {
   return dropLabels[reason] ?? reason;
+}
+
+/**
+ * Why a node cannot play this scenario back, or null when it can. Playback
+ * runs one copy on one node in real time, so it takes only networks within
+ * the one-node limits. Within them a usable speed always exists: offered
+ * packets (peak x duration) are capped, so the packet-rate cap never forces a
+ * speed too slow to finish within the node's hour of real time.
+ */
+export function playbackBlocker(sc: Scenario): string | null {
+  if (checkScenario(sc).length === 0) return null;
+  return `This network is larger than one node can play back (at most ${LIMITS.nodes} hosts and routers, ${LIMITS.links} links and ${LIMITS.flows} flows). Its results come from the averaged or split run; replay a smaller network to watch packets move.`;
 }
 
 /** Playback speeds the live view can draw for this scenario (peak packets/s x speed <= limit). */

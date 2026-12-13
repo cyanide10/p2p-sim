@@ -48,7 +48,9 @@ from typing import Any, Callable
 
 import simpy
 
-# Limits keep one replication within the node's per-task time budget.
+# Limits for a copy that is streamed live (and the default for validate()).
+# Averaged and split runs use validate(partitioned=True): 2,000 nodes,
+# 6,000 links, 400 flows, 200 events and 2,000,000 offered packets.
 MAX_NODES = 60
 MAX_LINKS = 120
 MAX_FLOWS = 40
@@ -348,8 +350,78 @@ def _cluster_owner(routers: list[str], router_links: list[tuple[str, str, float]
     return None
 
 
-def partition_plan(sc: dict, parts: int) -> dict:
-    """Build a deterministic router partition plan for a normalized scenario."""
+# Single-node compute per packet hop, measured on the sample networks (9.8-14.7 us).
+HOP_SECONDS = 12e-6
+
+
+def _hop_load(sc: dict) -> dict[str, float]:
+    """Packet hops each node starts over the run, on the routes before any failure.
+
+    A hop is charged to the node that transmits it, and a router's service to
+    the router. It estimates how a node's compute splits across partitions.
+    """
+    table = compute_routes(sc, set())
+    load = {nid: 0.0 for nid in sc["nodes"]}
+    for flow in sc["flows"].values():
+        packets = peak_rate(flow) * sc["duration"]
+        path = path_of(sc, table, flow["src"], flow["dst"])
+        for index, node in enumerate(path[:-1]):
+            load[node] += packets
+            if index > 0:
+                load[node] += packets  # router service
+    return load
+
+
+def _slow_link_cuts(routers: list[str], router_links: list[tuple[str, str, float]], parts: int,
+                    weight: dict[str, float]) -> list[dict[str, int]]:
+    """Every packing that cuts only links at least as slow as some threshold.
+
+    For each threshold from the slowest link down, the routers joined by
+    faster links form groups; the groups go into `parts` bins, heaviest group
+    first, into the lightest bin. Unlike _cluster_owner this keeps unbalanced
+    packings: the caller weighs balance against window count.
+    """
+    owners: list[dict[str, int]] = []
+    for threshold in sorted({latency for _, _, latency in router_links}, reverse=True):
+        parent = {rid: rid for rid in routers}
+
+        def find(rid: str) -> str:
+            while parent[rid] != rid:
+                parent[rid] = parent[parent[rid]]
+                rid = parent[rid]
+            return rid
+
+        for a, b, latency in router_links:
+            if latency < threshold:
+                ra, rb = find(a), find(b)
+                if ra != rb:
+                    parent[max(ra, rb)] = min(ra, rb)
+        groups: dict[str, list[str]] = {}
+        for rid in routers:
+            groups.setdefault(find(rid), []).append(rid)
+        if len(groups) < parts:
+            continue
+        bins: list[list[str]] = [[] for _ in range(parts)]
+        totals = [0.0] * parts
+        ordered = sorted(groups.values(), key=lambda g: (-sum(weight[r] for r in g), -len(g), min(g)))
+        for group in ordered:
+            target = min(range(parts), key=lambda index: (totals[index], len(bins[index]), index))
+            bins[target].extend(group)
+            totals[target] += sum(weight[r] for r in group)
+        if all(bins):
+            owners.append({rid: part for part, members in enumerate(bins) for rid in members})
+    return owners
+
+
+def partition_plan(sc: dict, parts: int, window_cost: float | None = None) -> dict:
+    """Build a deterministic router partition plan for a normalized scenario.
+
+    With window_cost (seconds one lock-step window costs on top of compute,
+    mostly the network round trip between nodes), the plan minimizes the
+    estimated wall time instead: busiest partition's hops x HOP_SECONDS plus
+    windows x window_cost. Across slow networks that favours cutting only slow
+    links, even when the parts end up unequal.
+    """
     if isinstance(parts, bool) or not isinstance(parts, int) or parts < 1:
         raise ScenarioError("parts must be a positive integer")
     routers = sorted(nid for nid, node in sc["nodes"].items() if node["kind"] == "router")
@@ -445,12 +517,36 @@ def partition_plan(sc: dict, parts: int) -> dict:
         if candidate[2] > lookahead:
             assignment, cut_links, lookahead = candidate
             regions = [[rid for rid in routers if clustered[rid] == part] for part in range(parts)]
+    if window_cost is not None and parts > 1:
+        hop_load = _hop_load(sc)
+        weight = {rid: hop_load[rid] for rid in routers}
+        for host, neighbors in attached_hosts.items():
+            if neighbors:
+                weight[min(neighbors)[1]] += hop_load[host]
+
+        def score(candidate: tuple[dict[str, int], list[str], float]) -> tuple[bool, float, int]:
+            owned = [0.0] * parts
+            for nid, part in candidate[0].items():
+                owned[part] += hop_load[nid]
+            windows = math.ceil(sc["duration"] / candidate[2])
+            over = windows > 200_000  # only when nothing else fits
+            return (over, max(owned) * HOP_SECONDS + windows * window_cost, windows)
+
+        best = (assignment, cut_links, lookahead)
+        best_score = score(best)
+        for router_owner in _slow_link_cuts(routers, sorted(router_links), parts, weight):
+            candidate = finish(router_owner)
+            candidate_score = score(candidate)
+            if candidate_score < best_score:
+                best, best_score = candidate, candidate_score
+                regions = [[rid for rid in routers if router_owner[rid] == part] for part in range(parts)]
+        assignment, cut_links, lookahead = best
     windows = math.ceil(sc["duration"] / lookahead)
     if windows > 200_000:
         raise ScenarioError(
             "partition plan exceeds 200000 windows; increase link delays on links between regions or shorten the run"
         )
-    return {
+    plan = {
         "ok": True,
         "parts": parts,
         "assignment": {nid: assignment[nid] for nid in sorted(assignment)},
@@ -459,6 +555,9 @@ def partition_plan(sc: dict, parts: int) -> dict:
         "windows": windows,
         "load": [len(region) for region in regions],
     }
+    if window_cost is not None:
+        plan["window_cost"] = window_cost
+    return plan
 
 
 # ---------------------------------------------------------------------------
@@ -525,6 +624,12 @@ class Network:
         self.outbound: list[ArrivalRecord] = []
         self.event_count = 0
         self.stats_every = stats_every
+        # Output tracking (see track_output); None outside partition workers.
+        self.reach: dict[str, float] | None = None
+        self.wakes: dict[str, float] = {}
+        self.transit: dict[tuple[str, str], deque[float]] = {}
+        self.pending: list[tuple[float, float]] = []
+        self.watch: list[tuple[float, str, Any]] = []
 
     # -- helpers ----------------------------------------------------------
     def _bin(self, t: float) -> int:
@@ -567,18 +672,24 @@ class Network:
                         gap = rng.expovariate(flow["rate"])
                         if self.env.now + gap > end:
                             break
-                        yield self.env.timeout(gap)
+                        yield self._sleep(flow, gap)
                         self._launch(flow, rng)
-                    yield self.env.timeout(max(0.0, end - self.env.now))
+                    yield self._sleep(flow, max(0.0, end - self.env.now))
                 else:
-                    yield self.env.timeout(period)
+                    yield self._sleep(flow, period)
                 on = not on
         peak = flow["rate"]
         while True:
-            yield self.env.timeout(rng.expovariate(peak))
+            yield self._sleep(flow, rng.expovariate(peak))
             if kind == "schedule" and rng.random() * peak > self._rate_at(flow, self.env.now):
                 continue  # thinning: accept with probability rate(t) / peak
             self._launch(flow, rng)
+
+    def _sleep(self, flow: dict, delay: float) -> simpy.Timeout:
+        """A source's timeout; with output tracking on, also note when it wakes."""
+        if self.reach is not None:
+            self.wakes[flow["id"]] = self.env.now + delay  # the time SimPy schedules it at
+        return self.env.timeout(delay)
 
     def _launch(self, flow: dict, rng: random.Random) -> None:
         self.packet_id += 1
@@ -620,6 +731,8 @@ class Network:
             )
             if cross_partition:
                 self.outbound.append(arrival)
+            elif self.reach is not None:
+                self.transit[(lid, source)].append(arrival.arrive)
             self._send({"type": "hop", "t": round(start, 4), "pkt": pkt, "flow": fid, "link": lid,
                         "from": source, "to": target})
             yield env.timeout(tx)
@@ -748,6 +861,95 @@ class Network:
 
     def flow_paths(self) -> dict[str, list[str]]:
         return {fid: path_of(self.sc, self.routes, f["src"], f["dst"]) for fid, f in self.sc["flows"].items()}
+
+    # -- output bound (partition workers) -----------------------------------
+    def track_output(self) -> None:
+        """Start tracking what earliest_output needs. Call before start().
+
+        reach[n] is the least time a packet at owned node n needs to get to the
+        transmit queue of a cut link: the sum of 1/bandwidth + delay along
+        owned links (router service only adds time). Nodes with no such path
+        are left out.
+        """
+        owned = {nid for nid, part in self.assignment.items() if part == self.part}
+        edges: dict[str, list[tuple[str, float]]] = {nid: [] for nid in owned}
+        heap: list[tuple[float, str]] = []
+        for link in self.sc["links"].values():
+            a, b = link["a"], link["b"]
+            latency = 1.0 / link["bandwidth"] + link["delay"]
+            if a in owned and b in owned:
+                edges[a].append((b, latency))
+                edges[b].append((a, latency))
+                self.transit[(link["id"], a)] = deque()
+                self.transit[(link["id"], b)] = deque()
+            elif a in owned or b in owned:
+                heap.append((0.0, a if a in owned else b))
+        reach: dict[str, float] = {}
+        heapq.heapify(heap)
+        while heap:
+            dist, nid = heapq.heappop(heap)
+            if nid in reach:
+                continue
+            reach[nid] = dist
+            for other, latency in edges[nid]:
+                if other not in reach:
+                    heapq.heappush(heap, (dist + latency, other))
+        self.reach = reach
+        # Everything a packet can wait in, nearest the cut first, so a scan can stop early.
+        watch: list[tuple[float, str, Any]] = []
+        for rid, station in self.routers.items():
+            if rid in reach:
+                watch.append((reach[rid], "router", station))
+        for (lid, source), station in self.links.items():
+            if source in reach:
+                watch.append((reach[source], "link", station))
+        for (lid, source), queue in self.transit.items():
+            link = self.sc["links"][lid]
+            target = link["b"] if link["a"] == source else link["a"]
+            if target in reach:
+                watch.append((reach[target], "transit", queue))
+        watch.sort(key=lambda item: item[0])
+        self.watch = watch
+
+    def expect_arrival(self, record: ArrivalRecord) -> None:
+        """Note an inbound record that inject_arrival, started now, will wake for."""
+        if self.reach is not None and record.target in self.reach:
+            wake = self.env.now + (record.arrive - self.env.now)  # the time inject_arrival's timeout fires
+            heapq.heappush(self.pending, (min(wake, record.arrive) + self.reach[record.target], wake))
+
+    def earliest_output(self) -> float:
+        """A lower bound on when this partition next starts sending on a cut link.
+
+        Exact, not a guess: any later outbound record starts at or after it.
+        Call between steps, when no event is half processed. Returns infinity
+        when nothing owned can ever reach the cut.
+        """
+        now = self.env.now
+        best = math.inf
+        for fid, wake in self.wakes.items():
+            src = self.sc["flows"][fid]["src"]
+            if src in self.reach:
+                best = min(best, max(now, wake) + self.reach[src])
+        pending = self.pending
+        while pending and pending[0][1] < now:  # arrived already; it now waits in a station
+            heapq.heappop(pending)
+        if pending:
+            best = min(best, pending[0][0])
+        for dist, kind, item in self.watch:
+            if now + dist >= best:
+                break
+            if kind != "transit":
+                # A packet in link service is already in transit (or sent, on a cut link).
+                waiting = item.in_system - (item.server.count if kind == "link" else 0)
+                if waiting > 0:
+                    best = now + dist
+                    break
+            else:
+                while item and item[0] < now:  # it arrived already; it now waits in a station
+                    item.popleft()
+                if item:
+                    best = min(best, item[0] + dist)
+        return max(now, best)
 
     # -- live statistics ------------------------------------------------------
     def reporter(self):
@@ -939,6 +1141,7 @@ class PartitionWorker:
         self.plan, self.part, self.seed = plan, part, seed
         self.env = simpy.Environment()
         self.network = Network(self.sc, seed, self.env, assignment=assignment, part=part)
+        self.network.track_output()
         self.network.start()
         self.finished = False
 
@@ -998,6 +1201,7 @@ class PartitionWorker:
         self.network.outbound = []
         events_before = self.network.event_count
         for record in records:
+            self.network.expect_arrival(record)
             self.env.process(self.network.inject_arrival(record))
         started = time.perf_counter()
         self.env.run(until=float(until))
@@ -1008,6 +1212,8 @@ class PartitionWorker:
             "compute_s": compute_s,
             "events": self.network.event_count - events_before + len(records),
             "totals": self._totals(),
+            # No outbound record from here on starts before eot (capped at the run's end).
+            "eot": min(self.network.earliest_output(), self.sc["duration"]),
         }
         if stats:
             response.update(self._load())
@@ -1044,7 +1250,9 @@ class PartitionWorker:
 
 
 def run_replication(scenario: Any, seed: int) -> dict:
-    sc = validate(scenario)
+    # One copy of an averaged run: nodes have no memory cap, so it takes the
+    # same large networks as a split run.
+    sc = validate(scenario, partitioned=True)
     started = time.perf_counter()
     net = Network(sc, seed, simpy.Environment())
     net.run()
@@ -1118,8 +1326,12 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--merge", action="store_true")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--parts", type=int, default=1, help="plan: number of router partitions")
+    parser.add_argument("--window-cost", type=float, default=None,
+                        help="plan: seconds each lock-step window costs between nodes; picks the fastest plan")
     parser.add_argument("--speed", type=float, default=1.0)
     parser.add_argument("--start", type=float, default=0.0, help="streaming: begin playback at this simulated time")
+    parser.add_argument("--large", action="store_true",
+                        help="validate: check against the averaged/split-run limits, not the live-stream ones")
     args = parser.parse_args(argv)
     if args.partition:
         return _partition_protocol()
@@ -1137,18 +1349,21 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         return 0
     try:
-        raw = json.loads(sys.stdin.read(1 << 20) or "null")
+        raw = json.loads(sys.stdin.read(8 << 20) or "null")
     except json.JSONDecodeError as exc:
         print(f"invalid scenario: not JSON ({exc})", file=sys.stderr)
         return 1
     try:
         if args.validate:
-            sc = validate(raw)
+            sc = validate(raw, partitioned=args.large)
             peak = sum(peak_rate(f) for f in sc["flows"].values())
             _write({"ok": True, "nodes": len(sc["nodes"]), "links": len(sc["links"]), "flows": len(sc["flows"]),
                     "offered_packets": round(peak * sc["duration"]), "peak_rate": peak})
         elif args.plan:
-            _write(partition_plan(validate(raw, partitioned=True), args.parts))
+            cost = args.window_cost
+            if cost is not None and not (math.isfinite(cost) and 0 <= cost <= 10):
+                raise ScenarioError("window cost must be between 0 and 10 seconds")
+            _write(partition_plan(validate(raw, partitioned=True), args.parts, cost))
         elif args.stream:
             stream_replication(raw, args.seed, args.speed, _write, start=args.start)
         else:

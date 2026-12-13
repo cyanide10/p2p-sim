@@ -167,6 +167,7 @@ export function NetworkReportView({ report, api }: { report: NetworkReport; runI
         <div>
           <h2 id="net-verdict" className="verdict-word">{report.verdict === "COMPLETE" ? "All copies combined" : report.verdict === "FAIL" ? "The batch failed" : "Still running"}</h2>
           <p>{report.verdict_detail}.</p>
+          {report.verdict === "PENDING" && <p className="net-help">These numbers update every few seconds as more copies finish.</p>}
         </div>
       </section>
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { RunError } from "../components/RunError";
 import { ApiError, createApiClient, type ApiClient } from "../api/client";
-import type { AttackReport, AttackStatus, GatewayConfig, MockScenario, PDESReport, PDESStatus, RunRecord, RunState, RunStatus } from "../api/types";
+import type { AttackReport, AttackStatus, Estimate, GatewayConfig, MockScenario, NetworkReport, PDESReport, PDESStatus, RunRecord, RunState, RunStatus } from "../api/types";
 import { isAttackScenario, isNetworkScenario } from "../api/types";
 import { NetworkPlayer } from "../components/NetworkPlayer";
 import { PartitionMap } from "../components/PartitionMap";
@@ -12,7 +12,8 @@ import { PoolBoard } from "../components/PoolBoard";
 import { usePool } from "../components/usePool";
 import { formatDuration } from "../lib/format";
 import { runHref } from "../lib/routes";
-import { batchStatus } from "../lib/status";
+import { batchStatus, LIVE_REPORT_MS, reportStillRunning } from "../lib/status";
+import { Figure } from "./NetworkReport";
 import { partitionBreakdown } from "../lib/pdes";
 import { Button } from "@/components/ui/button";
 
@@ -127,6 +128,46 @@ export function LivePage({ runId, scenario, mockEnabled }: { runId: string; scen
   return <BatchLiveView api={api} runId={runId} record={record} status={status} state={state} config={config} pollError={pollError} mockEnabled={mockEnabled} />;
 }
 
+/**
+ * The network batch's results so far: the headline estimates over every copy
+ * finished, fetched again every few seconds while the batch runs.
+ */
+function LiveNetworkResults({ api, runId, running }: { api: ApiClient; runId: string; running: boolean }) {
+  const [report, setReport] = useState<NetworkReport | null>(null);
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      api.getReport(runId).then((next) => {
+        if (!active) return;
+        if ("kind" in next && next.kind === "network") setReport(next);
+        if (running && reportStillRunning(next)) timer = setTimeout(load, LIVE_REPORT_MS);
+      }).catch(() => {
+        if (active && running) timer = setTimeout(load, LIVE_REPORT_MS);
+      });
+    };
+    load();
+    return () => { active = false; clearTimeout(timer); };
+  }, [api, runId, running]);
+
+  const done = report?.tasks.complete ?? 0;
+  const totals = report?.totals ?? {};
+  const value = (e: Estimate | null | undefined, scale: number, digits: number) => e ? (e.mean * scale).toFixed(digits) : "--";
+  const spread = (e: Estimate | null | undefined, scale: number, digits: number) => e && done > 1 ? (e.ci95_half_width * scale).toFixed(digits) : undefined;
+  return (
+    <section aria-label="Results so far">
+      <SectionTitle title="Results so far" note={done === 0 ? "Waiting for the first copy to finish" : `Averaged over ${done} of ${report?.replications_requested ?? "?"} copies${running ? ", updating as more finish" : ""}`} />
+      <dl className="figures">
+        <Figure label="Delivered" value={value(totals.throughput, 1, 1)} unit="pkt/s" spread={spread(totals.throughput, 1, 1)} />
+        <Figure label="Mean delay" value={value(totals.mean_delay, 1000, 0)} unit="ms" spread={spread(totals.mean_delay, 1000, 0)} />
+        <Figure label="Packets lost" value={value(totals.loss_rate, 100, 2)} unit="%" spread={spread(totals.loss_rate, 100, 2)} />
+        <Figure label="Copies" value={`${done}`} unit={`of ${report?.replications_requested ?? "?"}`} />
+      </dl>
+      {done > 0 && <p className="live-phase"><a href={runHref(runId, "results")}>Open every flow, link and chart so far</a></p>}
+    </section>
+  );
+}
+
 /** Where to go after a lost or failed queue or network batch: the same seed on another node. */
 const resubmitHref = (runId: string) => `#/new/queue?resubmit=${encodeURIComponent(runId)}`;
 
@@ -187,6 +228,8 @@ function BatchLiveView({ api, runId, record, status, state, config, pollError, m
             caption={`${record.coordinator} coordinates; every healthy node, itself included, runs replications.`} />}
         </aside>
       </div>
+
+      {isNetwork && (state === "running" || state === "complete") && <LiveNetworkResults api={api} runId={runId} running={state === "running"} />}
 
       {isNetworkScenario(record.params.scenario) ? (
         <>

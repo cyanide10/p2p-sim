@@ -56,14 +56,14 @@ type RunDefaults struct {
 func Default() Config {
 	return Config{
 		ListenAddr:         ":8000",
-		RequestTimeout:     30 * time.Second,
+		RequestTimeout:     11 * time.Minute,
 		HealthTimeout:      2 * time.Second,
 		MaxAttempts:        3,
 		BackoffInitial:     500 * time.Millisecond,
 		BackoffMax:         10 * time.Second,
 		PhaseTimeout:       time.Hour,
 		PDEStepTimeout:     30 * time.Second,
-		SimTimeout:         25 * time.Second,
+		SimTimeout:         10 * time.Minute,
 		MaxConcurrentTasks: 0, // auto: one slot per CPU the node may use
 		PythonBin:          "python3",
 		SimScript:          "/app/sim/simulate.py",

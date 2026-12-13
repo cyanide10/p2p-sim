@@ -157,7 +157,9 @@ func TestFailedNodeTasksMoveElsewhere(t *testing.T) {
 	}
 	<-b.Done()
 	r := b.Report()
-	if r.Tasks.Complete != 12 || r.TasksPerPeer["node-2"] != 0 || r.Tasks.FailedAttempts == 0 {
+	// The dead node fails its first health check, so it never takes a task
+	// and costs no attempt.
+	if r.Tasks.Complete != 12 || r.TasksPerPeer["node-2"] != 0 || r.Tasks.FailedAttempts != 0 {
 		t.Fatalf("tasks %+v per peer %v", r.Tasks, r.TasksPerPeer)
 	}
 }

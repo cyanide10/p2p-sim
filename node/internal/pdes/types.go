@@ -84,6 +84,10 @@ type StepResponse struct {
 	ComputeS float64         `json:"compute_s"`
 	Events   int             `json:"events"`
 	Totals   PacketTotals    `json:"totals"`
+	// EOT is a lower bound on the start time of any later outbound record
+	// (earliest output time). Workers that leave it out are stepped one
+	// window at a time.
+	EOT *float64 `json:"eot,omitempty"`
 	// Present only when the request set Stats: link id -> transmitting endpoint -> load.
 	Links   map[string]map[string]StationLoad `json:"links,omitempty"`
 	Routers map[string]StationLoad            `json:"routers,omitempty"`

@@ -41,16 +41,31 @@ func NewHTTPClient(requestTimeout, healthTimeout time.Duration) *HTTPClient {
 }
 
 // Unwrap lets errors.Is(err, task.ErrBusy) match a 503 from a node at its
-// concurrent-task limit, and errors.Is(err, task.ErrNotSharing) a 423 from a
-// node whose owner switched off sharing.
+// concurrent-task limit, errors.Is(err, task.ErrNotSharing) a 423 from a
+// node whose owner switched off sharing, and errors.Is(err, task.ErrRejected)
+// a 400 for a task the node refused to run at all.
 func (e *PeerError) Unwrap() error {
 	switch e.StatusCode {
 	case http.StatusServiceUnavailable:
 		return task.ErrBusy
 	case http.StatusLocked:
 		return task.ErrNotSharing
+	case http.StatusBadRequest:
+		if rejectedBeforeRunning(e.Message) {
+			return task.ErrRejected
+		}
 	}
 	return nil
+}
+
+// rejectedBeforeRunning reports whether a 400 from POST /task means the node
+// refused the task without simulating anything. Every node version answers
+// both cases with these messages, so this also recognises older nodes in a
+// mixed pool: "invalid task JSON" when the node cannot read the task, and
+// "invalid scenario:" when its simulator's validation (for example a lower
+// node limit) refuses the network. Any other 400 is a failed attempt.
+func rejectedBeforeRunning(msg string) bool {
+	return strings.HasPrefix(msg, "invalid task JSON") || strings.Contains(msg, "invalid scenario:")
 }
 
 // PeerError is a non-2xx response from a peer.
@@ -63,7 +78,7 @@ func (e *PeerError) Error() string {
 	return fmt.Sprintf("peer returned HTTP %d: %s", e.StatusCode, e.Message)
 }
 
-const maxResponseBytes = 1 << 20
+const maxResponseBytes = 16 << 20 // a network copy's metrics, like sim.maxStdoutBytes
 
 func (c *HTTPClient) RunTask(ctx context.Context, p peers.Peer, t Task) (Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.RequestTimeout)
