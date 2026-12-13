@@ -82,22 +82,50 @@ func (p *peerPool) shrink() bool {
 	return true
 }
 
-// leave retires the calling worker unconditionally.
-func (p *peerPool) leave(drop bool) {
+// leave retires the calling worker unconditionally. With drop it also takes
+// the peer out of the run, and reports whether this call was the one that did.
+func (p *peerPool) leave(drop bool) (dropped bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.workers--
-	if drop {
+	if drop && !p.dropped {
 		p.dropped = true
+		return true
 	}
+	return false
 }
 
 type runState struct {
 	queue     chan Task
 	done      chan struct{}
+	closeDone sync.Once
 	tr        *Tracker
 	finishOne func()
 	wg        sync.WaitGroup
+
+	mu    sync.Mutex
+	peers int // peers still in the run (not dropped)
+}
+
+// finish ends the run: every task is complete or permanently failed.
+func (st *runState) finish() { st.closeDone.Do(func() { close(st.done) }) }
+
+// drop takes pool's peer out of the run. When no peer is left, the remaining
+// tasks can never run, so they fail now rather than at the phase timeout.
+func (d *Dispatcher) drop(pool *peerPool, st *runState) {
+	if !pool.leave(true) {
+		return
+	}
+	st.mu.Lock()
+	st.peers--
+	left := st.peers
+	st.mu.Unlock()
+	if left == 0 {
+		if n := st.tr.failUnfinished("no peer left in the run can take these tasks"); n > 0 {
+			d.Logger.Warn("every peer left the run; failing its remaining tasks", "count", n)
+		}
+		st.finish()
+	}
 }
 
 func (d *Dispatcher) run(ctx context.Context, peerList []peers.Peer, tr *Tracker, perPeer int) time.Duration {
@@ -106,7 +134,7 @@ func (d *Dispatcher) run(ctx context.Context, peerList []peers.Peer, tr *Tracker
 
 	// Capacity len(tasks) means requeueing never blocks: the queue can never
 	// hold more entries than there are unfinished tasks.
-	st := &runState{queue: make(chan Task, len(tasks)), done: make(chan struct{}), tr: tr}
+	st := &runState{queue: make(chan Task, len(tasks)), done: make(chan struct{}), tr: tr, peers: len(peerList)}
 	for _, t := range tasks {
 		st.queue <- t
 	}
@@ -118,11 +146,11 @@ func (d *Dispatcher) run(ctx context.Context, peerList []peers.Peer, tr *Tracker
 		defer mu.Unlock()
 		remaining--
 		if remaining == 0 {
-			close(st.done)
+			st.finish()
 		}
 	}
 	if remaining == 0 {
-		close(st.done)
+		st.finish()
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
@@ -178,7 +206,7 @@ func (d *Dispatcher) worker(ctx context.Context, pool *peerPool, st *runState) {
 			if err := d.Client.Health(ctx, p); err != nil {
 				if errors.Is(err, task.ErrNotSharing) {
 					log.Info("peer stopped sharing, no more tasks for it in this run")
-					pool.leave(true)
+					d.drop(pool, st)
 					return
 				}
 				streak++
@@ -221,7 +249,19 @@ func (d *Dispatcher) worker(ctx context.Context, pool *peerPool, st *runState) {
 				tr.release(t.TaskID)
 				queue <- t
 				tlog.Info("peer is not sharing, requeueing and dropping it from this run")
-				pool.leave(true)
+				d.drop(pool, st)
+				return
+			}
+			if errors.Is(err, task.ErrRejected) {
+				// The coordinator accepted this task, but the peer refused it
+				// before running anything: it most likely runs another version.
+				// Every retry there would fail the same way and burn the task's
+				// attempts, so place the task elsewhere and leave this peer out.
+				tr.release(t.TaskID)
+				queue <- t
+				tlog.Warn("peer rejected the task as invalid, requeueing and dropping it from this run; is it running a different version?",
+					"error", err)
+				d.drop(pool, st)
 				return
 			}
 			if errors.Is(err, task.ErrBusy) {

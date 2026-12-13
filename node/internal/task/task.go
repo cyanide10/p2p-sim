@@ -70,3 +70,11 @@ var ErrBusy = errors.New("node busy: concurrent task limit reached")
 // node work for this run and place the task elsewhere without charging an
 // attempt.
 var ErrNotSharing = errors.New("node is not sharing its compute")
+
+// ErrRejected means a node refused a task as invalid before running it: its
+// simulator rejected the scenario, or it could not read the task. The
+// coordinator already accepted the same task, so the node most likely runs a
+// different version (for example older limits). Retrying there cannot help:
+// the coordinator should stop sending that node work for this run and place
+// the task elsewhere without charging an attempt.
+var ErrRejected = errors.New("node rejected the task as invalid")

@@ -2,6 +2,7 @@ package dispatch
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -105,5 +106,59 @@ func TestDispatcherSharesAPeerBetweenConcurrentRuns(t *testing.T) {
 	}
 	if c.peak["p"] != 6 {
 		t.Fatalf("peak = %d; want the peer's 6 slots used", c.peak["p"])
+	}
+}
+
+func TestRejectingPeerIsDroppedWithoutChargingAttempts(t *testing.T) {
+	// "old" refuses every task as invalid (an older node with lower limits)
+	// within a millisecond; "new" runs them. No task may fail because of "old".
+	f := newFake()
+	f.run["old"] = func(Task, int) (Result, error) {
+		return Result{}, &PeerError{StatusCode: 400, Message: "network simulation failed (exit status 1): invalid scenario: nodes must be a list of at most 60 items"}
+	}
+	d := newDispatcher(f)
+	d.Config.MaxAttempts = 1
+	tr := NewTracker(GenerateTasks("b", 40, 1, testParams))
+	runWithTimeout(t, d, peerList("old", "new"), tr)
+	if c := tr.Counts(); c.Complete != 40 || c.Failed != 0 || c.FailedAttempts != 0 {
+		t.Fatalf("counts = %+v", c)
+	}
+	if f.calls["old"] != 1 {
+		t.Errorf("old peer got %d calls; it should be dropped after its first rejection", f.calls["old"])
+	}
+}
+
+func TestRunEndsWhenEveryPeerRejects(t *testing.T) {
+	f := newFake()
+	reject := func(Task, int) (Result, error) {
+		return Result{}, &PeerError{StatusCode: 400, Message: "invalid task JSON: unknown field"}
+	}
+	f.run["a"], f.run["b"] = reject, reject
+	tr := NewTracker(GenerateTasks("b", 5, 1, testParams))
+	started := time.Now()
+	runWithTimeout(t, newDispatcher(f), peerList("a", "b"), tr)
+	if c := tr.Counts(); c.Failed != 5 || c.FailedAttempts != 0 {
+		t.Fatalf("counts = %+v", c)
+	}
+	if time.Since(started) > 2*time.Second {
+		t.Error("the run should end as soon as no peer is left, not wait for its timeout")
+	}
+}
+
+func TestOnlyPreRunRejectionsCountAsRejected(t *testing.T) {
+	cases := map[string]bool{
+		"network simulation failed (exit status 1): invalid scenario: nodes must be a list of at most 60 items": true,
+		"invalid task JSON: json: unknown field \"x\"":                                                          true,
+		"network simulation failed: signal: killed":                                                             false,
+		"simulation timed out after 25s":                                                                        false,
+	}
+	for msg, want := range cases {
+		err := error(&PeerError{StatusCode: 400, Message: msg})
+		if got := errors.Is(err, task.ErrRejected); got != want {
+			t.Errorf("%q: rejected = %v, want %v", msg, got, want)
+		}
+	}
+	if errors.Is(&PeerError{StatusCode: 500, Message: "invalid scenario: x"}, task.ErrRejected) {
+		t.Error("only a 400 is a rejection")
 	}
 }
