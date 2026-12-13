@@ -70,7 +70,12 @@ but it adds tens of milliseconds to every request.
 
 - **M/M/1 and network batches:** these barely notice.
 - **PDES and attack runs:** these wait for a round trip every lock-step
-  window, so the speedup can disappear.
+  round, so the speedup can disappear. Attack runs and quiet stretches of a
+  network run skip ahead many windows per round, and the planner picks a cut
+  that suits the measured round trip, but a busy network still needs about
+  one round trip per window. For network runs, use no more parts than the
+  network has sites joined by slow links. See
+  [split runs across networks](2026-12-06-split-runs-across-networks.md).
 
 Machines on the same LAN almost always connect directly. If yours do not,
 see [Tailscale's connection troubleshooting](https://tailscale.com/kb/1257/connection-types).

@@ -30,6 +30,13 @@ type Planner interface {
 	Merge(context.Context, []byte, []json.RawMessage) (json.RawMessage, error)
 }
 
+// CostPlanner plans for a known cost per lock-step window (seconds, mostly
+// the round trip to the slowest participant), trading partition balance
+// against window count. Planners without it get the plain Plan call.
+type CostPlanner interface {
+	PlanForCost(context.Context, []byte, int, float64) (Plan, error)
+}
+
 type HealthChecker interface {
 	Health(context.Context, peers.Peer) error
 }
@@ -60,15 +67,17 @@ type LiveLoad struct {
 const liveStatsEvery = 500 * time.Millisecond
 
 type Status struct {
-	Kind          string                     `json:"kind"`
-	BatchID       string                     `json:"batch_id"`
-	Coordinator   string                     `json:"coordinator"`
-	State         string                     `json:"state"`
-	Phase         string                     `json:"phase"`
-	SimulatedTime float64                    `json:"simulated_time"`
-	WindowsDone   int                        `json:"windows_done"`
-	WindowsTotal  int                        `json:"windows_total"`
-	Partitions    map[string]PartitionTiming `json:"partitions"`
+	Kind          string  `json:"kind"`
+	BatchID       string  `json:"batch_id"`
+	Coordinator   string  `json:"coordinator"`
+	State         string  `json:"state"`
+	Phase         string  `json:"phase"`
+	SimulatedTime float64 `json:"simulated_time"`
+	WindowsDone   int     `json:"windows_done"`
+	WindowsTotal  int     `json:"windows_total"`
+	// Rounds counts the coordinator's step round trips; one round can cover many windows.
+	Rounds     int                        `json:"rounds"`
+	Partitions map[string]PartitionTiming `json:"partitions"`
 	// Participants[i] is the node simulating partition i of the plan.
 	Participants []string         `json:"participants"`
 	Totals       PacketTotals     `json:"totals"`
@@ -96,6 +105,7 @@ type Report struct {
 	FirstDifference  string                     `json:"first_difference,omitempty"`
 	Speedup          *float64                   `json:"speedup,omitempty"`
 	PartitionWallS   float64                    `json:"partitioned_wall_seconds"`
+	Rounds           int                        `json:"rounds"`
 	BaselineWallS    float64                    `json:"baseline_wall_seconds,omitempty"`
 	Partitions       map[string]PartitionTiming `json:"partitions"`
 	Participants     []string                   `json:"participants"`
@@ -167,6 +177,7 @@ type Run struct {
 	simulatedTime    float64
 	baselineTime     float64
 	windowsDone      int
+	rounds           int
 	failedNode       string
 	err              string
 	metrics          json.RawMessage
@@ -194,7 +205,7 @@ func (r *Run) Status() Status {
 	status := Status{
 		Kind: r.Kind, BatchID: r.ID, Coordinator: r.Coordinator, State: r.state, Phase: r.phase,
 		SimulatedTime: r.simulatedTime, WindowsDone: r.windowsDone, WindowsTotal: r.Plan.Windows,
-		Partitions: cloneTimings(r.partitions), Participants: append([]string(nil), r.participants...),
+		Rounds: r.rounds, Partitions: cloneTimings(r.partitions), Participants: append([]string(nil), r.participants...),
 		Totals: sumTotals(r.partitions), CutTraffic: cloneCounts(r.cutTraffic), Live: r.live,
 		FailedNode: r.failedNode, Error: r.err,
 	}
@@ -212,7 +223,7 @@ func (r *Run) Report() Report {
 		Scenario: r.Scenario, Seed: r.Seed, Plan: r.Plan, Metrics: cloneRaw(r.metrics),
 		BaselineMetrics: cloneRaw(r.baselineMetrics), ResultsIdentical: r.resultsIdentical,
 		FirstDifference: r.firstDifference, Speedup: r.speedup,
-		PartitionWallS: r.partitionWall, BaselineWallS: r.baselineWall,
+		PartitionWallS: r.partitionWall, BaselineWallS: r.baselineWall, Rounds: r.rounds,
 		Partitions: cloneTimings(r.partitions), Participants: append([]string(nil), r.participants...),
 		Totals: sumTotals(r.partitions), CutTraffic: cloneCounts(r.cutTraffic),
 		FailedNode: r.failedNode, Error: r.err,
@@ -271,7 +282,7 @@ func (m *Manager) Plan(ctx context.Context, scenario json.RawMessage, parts int)
 	if len(scenario) == 0 || string(scenario) == "null" {
 		return Plan{}, errors.New("scenario is required")
 	}
-	healthy, err := m.healthyPeers(ctx)
+	healthy, rtts, err := m.healthyPeers(ctx)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -281,7 +292,31 @@ func (m *Manager) Plan(ctx context.Context, scenario json.RawMessage, parts int)
 	if parts < 1 || parts > len(healthy) {
 		return Plan{}, partsRangeError(len(healthy))
 	}
-	return m.planner.Plan(ctx, scenario, parts)
+	return m.plan(ctx, scenario, selectParticipants(healthy, m.selfID, parts), rtts)
+}
+
+// localWindowCost is what one window costs with every partition on this
+// node: the pipe round trip to each Python worker and the JSON on both sides.
+const localWindowCost = 500 * time.Microsecond
+
+// windowCost estimates one window's overhead for these participants: the
+// slowest round trip plus the local cost, rounded up to a power of two
+// milliseconds so that small jitter between a preview and a run does not
+// change the plan.
+func windowCost(participants []peers.Peer, rtts map[string]time.Duration) float64 {
+	slowest := time.Duration(0)
+	for _, peer := range participants {
+		slowest = max(slowest, rtts[peer.ID])
+	}
+	ms := (slowest + localWindowCost).Seconds() * 1000
+	return math.Pow(2, math.Ceil(math.Log2(ms))) / 1000
+}
+
+func (m *Manager) plan(ctx context.Context, scenario []byte, participants []peers.Peer, rtts map[string]time.Duration) (Plan, error) {
+	if planner, ok := m.planner.(CostPlanner); ok && len(participants) > 1 {
+		return planner.PlanForCost(ctx, scenario, len(participants), windowCost(participants, rtts))
+	}
+	return m.planner.Plan(ctx, scenario, len(participants))
 }
 
 func (m *Manager) Start(ctx context.Context, req RunRequest) (*Run, error) {
@@ -291,7 +326,7 @@ func (m *Manager) Start(ctx context.Context, req RunRequest) (*Run, error) {
 	if len(req.Scenario) > 4<<20 {
 		return nil, errors.New("scenario is larger than 4 MiB")
 	}
-	healthy, err := m.healthyPeers(ctx)
+	healthy, rtts, err := m.healthyPeers(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -302,7 +337,8 @@ func (m *Manager) Start(ctx context.Context, req RunRequest) (*Run, error) {
 	if parts < 1 || parts > len(healthy) {
 		return nil, partsRangeError(len(healthy))
 	}
-	plan, err := m.planner.Plan(ctx, req.Scenario, parts)
+	participants := selectParticipants(healthy, m.selfID, parts)
+	plan, err := m.plan(ctx, req.Scenario, participants, rtts)
 	if err != nil {
 		return nil, err
 	}
@@ -317,7 +353,6 @@ func (m *Manager) Start(ctx context.Context, req RunRequest) (*Run, error) {
 	if req.Baseline != nil {
 		baseline = *req.Baseline
 	}
-	participants := selectParticipants(healthy, m.selfID, parts)
 	if len(participants) != parts || participants[0].ID != m.selfID {
 		return nil, errors.New("coordinator must be a healthy participant")
 	}
@@ -365,11 +400,14 @@ func selectParticipants(healthy []peers.Peer, selfID string, count int) []peers.
 	return selected
 }
 
-func (m *Manager) healthyPeers(ctx context.Context) ([]peers.Peer, error) {
+// healthyPeers returns the peers that answer and share, and how long each
+// health check took (zero for this node), a stand-in for its round trip.
+func (m *Manager) healthyPeers(ctx context.Context) ([]peers.Peer, map[string]time.Duration, error) {
 	selfFound := false
 	healthy := make([]peers.Peer, 0, len(m.peers))
 	var wait sync.WaitGroup
 	results := make([]bool, len(m.peers))
+	took := make([]time.Duration, len(m.peers))
 	for i, peer := range m.peers {
 		if peer.ID == m.selfID {
 			selfFound = true
@@ -379,19 +417,23 @@ func (m *Manager) healthyPeers(ctx context.Context) ([]peers.Peer, error) {
 		wait.Add(1)
 		go func(index int, candidate peers.Peer) {
 			defer wait.Done()
+			start := time.Now()
 			results[index] = m.health.Health(ctx, candidate) == nil
+			took[index] = time.Since(start)
 		}(i, peer)
 	}
 	wait.Wait()
 	if !selfFound {
-		return nil, fmt.Errorf("coordinator %q is not in the peer list", m.selfID)
+		return nil, nil, fmt.Errorf("coordinator %q is not in the peer list", m.selfID)
 	}
+	rtts := make(map[string]time.Duration, len(m.peers))
 	for i, peer := range m.peers {
 		if results[i] {
 			healthy = append(healthy, peer)
+			rtts[peer.ID] = took[i]
 		}
 	}
-	return healthy, nil
+	return healthy, rtts, nil
 }
 
 // makeRunID names a run. The random suffix keeps the id unguessable, since
@@ -424,13 +466,18 @@ func (m *Manager) execute(run *Run, participants []peers.Peer) {
 		}
 	}
 	inbound := make([][]ArrivalRecord, len(participants))
-	current := 0.0
 	duration := scenarioDuration(run.Scenario)
+	lookahead := run.Plan.Lookahead
 	lastStats := time.Time{}
-	for window := 0; window < run.Plan.Windows; window++ {
-		until := math.Min(run.Plan.Lookahead*float64(window+1), duration)
-		if until <= current {
-			break
+	done, span := 0, 1
+	var bounds []*float64 // each partition's EOT after the last step; nil before the first
+	for done < run.Plan.Windows {
+		target := min(max(done+1, safeWindows(run.Plan, bounds, inbound)), done+span, run.Plan.Windows)
+		until := math.Min(lookahead*float64(target), duration)
+		if target == run.Plan.Windows {
+			// windows = ceil(duration / lookahead), but lookahead·windows can
+			// round to just under the duration; the last window ends the run.
+			until = duration
 		}
 		// Live load is sampled at most every liveStatsEvery, and always on the last window.
 		stats := run.Kind == "pdes" && (time.Since(lastStats) >= liveStatsEvery || until >= duration)
@@ -484,7 +531,14 @@ func (m *Manager) execute(run *Run, participants []peers.Peer) {
 			})
 		}
 		inbound = nextInbound
-		current = until
+		bounds = make([]*float64, len(responses))
+		slowestCompute := 0.0
+		for i, response := range responses {
+			bounds[i] = response.EOT
+			slowestCompute = math.Max(slowestCompute, response.ComputeS)
+		}
+		span = nextSpan(span, slowestCompute, run.Plan.Windows)
+		done = target
 		slowest := elapsed[0]
 		for _, d := range elapsed[1:] {
 			if d > slowest {
@@ -492,7 +546,8 @@ func (m *Manager) execute(run *Run, participants []peers.Peer) {
 			}
 		}
 		run.mu.Lock()
-		run.windowsDone++
+		run.windowsDone = done
+		run.rounds++
 		run.simulatedTime = until
 		for i, duration := range elapsed {
 			timing := run.partitions[participants[i].ID]
@@ -500,6 +555,9 @@ func (m *Manager) execute(run *Run, participants []peers.Peer) {
 			run.partitions[participants[i].ID] = timing
 		}
 		run.mu.Unlock()
+		if until >= duration {
+			break
+		}
 	}
 
 	finished, err := m.finishWorkers(ctx, run.ID, participants)
@@ -529,6 +587,66 @@ func (m *Manager) execute(run *Run, participants []peers.Peer) {
 	if run.Baseline {
 		m.runBaseline(ctx, run, metrics)
 	}
+}
+
+// Step spans adapt so that one round's slowest compute stays near these
+// bounds: long enough to amortize the round trip, short enough for live
+// progress and well inside the step timeout.
+const (
+	spanGrowBelow   = 0.25 // seconds
+	spanShrinkAbove = 1.0
+)
+
+func nextSpan(span int, slowestCompute float64, windows int) int {
+	switch {
+	case slowestCompute < spanGrowBelow:
+		return min(span*2, max(windows, 1))
+	case slowestCompute > spanShrinkAbove:
+		return max(span/2, 1)
+	}
+	return span
+}
+
+// eotMargin absorbs float rounding between a record's start, its arrival and
+// the windows grid, so a skip never reaches a record's arrival time.
+const eotMargin = 1e-9
+
+// safeWindows is the furthest window end that every partition can run to
+// without missing a record that is not sent yet. No partition starts a new
+// outbound record before E, the least of the workers' EOTs and the arrival
+// times of the records about to be delivered (a delivered record can only
+// cause sends after it arrives). A record takes at least the lookahead to
+// cross, so nothing unseen arrives before E + lookahead. A plan with no cut
+// links never sends records, so any window is safe. Without every worker's
+// EOT, only the next window is.
+func safeWindows(plan Plan, bounds []*float64, inbound [][]ArrivalRecord) int {
+	if len(plan.CutLinks) == 0 {
+		return plan.Windows
+	}
+	if len(bounds) == 0 {
+		return 0
+	}
+	earliest := math.Inf(1)
+	for _, bound := range bounds {
+		if bound == nil || math.IsNaN(*bound) {
+			return 0
+		}
+		earliest = math.Min(earliest, *bound)
+	}
+	for _, records := range inbound {
+		for _, record := range records {
+			earliest = math.Min(earliest, record.Arrive)
+		}
+	}
+	horizon := earliest + plan.Lookahead - eotMargin
+	if math.IsInf(horizon, 1) || horizon >= plan.Lookahead*float64(plan.Windows) {
+		return plan.Windows
+	}
+	windows := int(math.Floor(horizon / plan.Lookahead))
+	for windows > 0 && plan.Lookahead*float64(windows) > horizon {
+		windows--
+	}
+	return windows
 }
 
 func scenarioDuration(raw json.RawMessage) float64 {

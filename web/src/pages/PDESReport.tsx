@@ -9,6 +9,7 @@ import { PartitionTimingList } from "../components/PartitionTiming";
 import { ReportToolbar } from "../components/ReportHeader";
 import { ASPECT_WORD, SignalHead, aspectFor } from "../components/Signals";
 import { formatDuration, formatSpeedup } from "../lib/format";
+import { playbackBlocker } from "../lib/network";
 import { metricsLoad, partitionBreakdown, singleBand } from "../lib/pdes";
 import { BandChart, ChartLegend, Figure, FlowTable } from "./NetworkReport";
 import { Button } from "@/components/ui/button";
@@ -130,7 +131,7 @@ export function PDESReportView({ report, api }: { report: PDESReport; runId: str
         </Disclosure>
       </> : <EmptyState title="No merged results"><span>The run stopped before the partitions could merge their results. Run it again on the nodes that are left from the Live tab.</span></EmptyState>}
 
-      <Disclosure title="Watch the traffic" note={<>Replays seed {report.base_seed} on one node, packet for packet</>}>
+      <Disclosure title="Watch the traffic" note={playbackBlocker(sc) ? "Too large for one node to play back" : <>Replays seed {report.base_seed} on one node, packet for packet</>}>
         <NetworkPlayer api={api} scenario={sc} copies={[{ label: `Seed ${report.base_seed}`, seed: report.base_seed }]} />
       </Disclosure>
     </div>

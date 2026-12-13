@@ -9,10 +9,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/p2p-sim/node/internal/peers"
+	"github.com/p2p-sim/node/internal/task"
 )
 
 var testParams = SimParams{Lambda: 0.8, Mu: 1, SimTime: 1000, WarmupTime: 100}
@@ -189,7 +191,14 @@ func TestDeadPeerTasksAreReassigned(t *testing.T) {
 func TestPeerDownAtStartJoinsOnceHealthy(t *testing.T) {
 	f := newFake()
 	f.healthy["p2"] = false
+	// p1 has one slot, like a small node: beyond it, it answers busy.
+	var inFlight atomic.Int32
 	f.run["p1"] = func(t Task, _ int) (Result, error) {
+		if inFlight.Add(1) > 1 {
+			inFlight.Add(-1)
+			return Result{}, task.ErrBusy
+		}
+		defer inFlight.Add(-1)
 		time.Sleep(5 * time.Millisecond)
 		return okResult(t), nil
 	}

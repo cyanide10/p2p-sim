@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { labelMode, estimateOneNodeSeconds, generateRegionsScenario, ONE_NODE_PACKETS_PER_SECOND, type RegionOptions, tooBigToWatch, SPLIT_LIMITS, type Scenario, eventsByTime, flowSummary, applyNetEvents, playbackSpeeds, checkScenario, cloneScenario, generateGridScenario, HOP_MS, initialLive, nextId, offeredPackets, parseRateSchedule, parseScenario, SAMPLES, toWire, type GridOptions, type NetStreamEvent } from "./network";
+import { labelMode, estimateOneNodeSeconds, generateRegionsScenario, ONE_NODE_PACKETS_PER_SECOND, type RegionOptions, tooBigToWatch, SPLIT_LIMITS, type Scenario, eventsByTime, flowSummary, applyNetEvents, playbackSpeeds, playbackBlocker, checkScenario, cloneScenario, generateGridScenario, HOP_MS, initialLive, nextId, offeredPackets, parseRateSchedule, parseScenario, SAMPLES, toWire, type GridOptions, type NetStreamEvent } from "./network";
 
 describe("samples", () => {
   it("are all valid", () => {
@@ -288,6 +288,14 @@ describe("seek and playback speeds", () => {
     expect(playbackSpeeds({ ...sc, duration: 3600 })).toEqual([1, 2]);
     sc.flows.forEach((f) => { f.rate = 1000; f.pattern = { type: "constant" }; });
     expect(playbackSpeeds(sc)).toEqual([0.05]);
+  });
+
+  it("refuses playback a node would reject", () => {
+    for (const sample of SAMPLES) {
+      expect(playbackBlocker(sample.scenario) === null, sample.id).toBe(!tooBigToWatch(sample.scenario));
+    }
+    const backbone = SAMPLES.find((s) => s.id === "backbone")!.scenario;
+    expect(playbackBlocker(backbone)).toMatch(/larger than one node can play back/);
   });
 });
 

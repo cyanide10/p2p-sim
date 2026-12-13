@@ -191,6 +191,11 @@ def test_cli_modes():
     plan = _cli(["--plan", "--parts", "2"], SCENARIO)
     assert plan.returncode == 0, plan.stderr
     assert json.loads(plan.stdout)["load"] == [3, 2]
+    # The node passes --window-cost to every planner; attack plans ignore it.
+    costed = _cli(["--plan", "--parts", "2", "--window-cost", "0.05"], SCENARIO)
+    assert costed.returncode == 0, costed.stderr
+    assert json.loads(costed.stdout) == json.loads(plan.stdout)
+    assert _cli(["--plan", "--parts", "2", "--window-cost", "-1"], SCENARIO).returncode == 1
 
     bad = _cli(["--validate"], {"kind": "ddos"})
     assert bad.returncode == 1 and bad.stdout == "" and "invalid scenario" in bad.stderr

@@ -353,7 +353,8 @@ The functions that carry the interactions above, with who calls each one and wha
 | `netbatch.Manager.Start` | `node/internal/netbatch/netbatch.go` | `POST /netrun` | `sim.Network.Validate`, `CoordinatorSlot.TryAcquire`, `GenerateTasks`, `go execute` |
 | `netbatch.Batch.Report` | `node/internal/netbatch/report.go` | `GET /report` | `estimate`, `band`, `table`, `values` |
 | `dispatch.GenerateTasks` | `node/internal/dispatch/types.go` | both batch managers | — (seed = base + i) |
-| `dispatch.Dispatcher.Run` | `node/internal/dispatch/dispatcher.go` | both `execute`s, `runSerialBaseline` | one `worker` goroutine per peer; `Tracker.failUnfinished` on timeout |
+| `dispatch.Dispatcher.Run` | `node/internal/dispatch/dispatcher.go` | both `execute`s | `worker` goroutines per peer, grown on success and shed on 503 up to the peer's slots; `Tracker.failUnfinished` on timeout |
+| `dispatch.Dispatcher.RunSerial` | `node/internal/dispatch/dispatcher.go` | `runSerialBaseline` | one `worker` on the coordinating node |
 | `dispatch.Dispatcher.worker` | `node/internal/dispatch/dispatcher.go` | `Run` | `Tracker.assign/complete/fail/release`, `RoutingClient.RunTask`, `Backoff`, `sleep`, `Health` |
 | `dispatch.RoutingClient.RunTask` | `node/internal/dispatch/local.go` | `worker` | `pick` → `LocalClient.RunTask` or `HTTPClient.RunTask` |
 | `dispatch.HTTPClient.RunTask` | `node/internal/dispatch/client.go` | `RoutingClient` | `POST {peer}/task`; wraps non-2xx in `PeerError` (503 unwraps to `ErrBusy`) |

@@ -713,6 +713,10 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--merge", action="store_true")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--parts", type=int, default=1, help="plan: number of entity partitions")
+    # Accepted for the shared planner interface and checked, but unused: attack
+    # partitions never exchange records, so every plan has the same windows.
+    parser.add_argument("--window-cost", type=float, default=None,
+                        help="plan: seconds each lock-step window costs between nodes (ignored)")
     args = parser.parse_args(argv)
     if args.partition:
         return _partition_protocol()
@@ -741,6 +745,9 @@ def main(argv: list[str] | None = None) -> int:
             _write({"ok": True, "kind": sc["kind"], "nodes": len(sc["nodes"]),
                     "samples": windows + 1, "windows": windows})
         elif args.plan:
+            cost = args.window_cost
+            if cost is not None and not (math.isfinite(cost) and 0 <= cost <= 10):
+                raise ScenarioError("window cost must be between 0 and 10 seconds")
             _write(partition_plan(validate(raw), args.parts))
         else:
             _write(run_replication(raw, args.seed))
