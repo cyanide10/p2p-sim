@@ -1,6 +1,7 @@
-"""Build the A0 portrait project poster as an editable PowerPoint file.
+"""Build the A0 landscape project poster as an editable PowerPoint file.
 
-Run from anywhere: python3 build.py   (needs python-pptx and Pillow)
+Run from anywhere: python3 build.py   (needs python-pptx, lxml and Pillow)
+The poster uses the Inter font. Install the files in fonts/ before opening it.
 Figures come from ../assets/results.json, the same file the report uses.
 """
 import json, os, re
@@ -21,15 +22,20 @@ ASSETS = os.path.join(HERE, "..", "assets")
 DATA = json.load(open(os.path.join(ASSETS, "results.json")))
 
 # ---- required sizes ----
-TITLE, HEAD, BODY, SMALL = 60, 54, 32, 26
-W, H, MARGIN, GAP = 84.1, 118.9, 3.0, 2.0
-COL = (W - 2 * MARGIN - 2 * GAP) / 3
-TOP, BOTTOM = 17.5, H - 3.0
+TITLE, HEAD, BODY, SMALL = 60, 48, 30, 24
+W, H, MARGIN, GAP = 118.9, 84.1, 2.4, 1.5
+COLS = 4
+CARD = (W - 2 * MARGIN - (COLS - 1) * GAP) / COLS
+PAD = 1.1
+COL = CARD - 2 * PAD  # width of the content inside a card
+HEADER = 14.4
+STRIP = 4.6  # key-figure tiles
+TOP, BOTTOM = HEADER + 1.3 + STRIP + GAP, H - 2.0
 
 INK, WHITE, PANEL, MUTED = T.TEXT_1, T.BACKGROUND_1, T.BACKGROUND_2, T.TEXT_2
 N1, N2, N3 = T.ACCENT_1, T.ACCENT_2, T.ACCENT_3
-THEME = {"dk1": "17212B", "lt1": "FFFFFF", "dk2": "4A5763", "lt2": "EDF1F4", "accent1": "D9541E",
-	"accent2": "00856A", "accent3": "6D5BD0", "accent4": "E9A825", "accent5": "2B6CB0", "accent6": "8A96A3",
+THEME = {"dk1": "13233A", "lt1": "FFFFFF", "dk2": "46566B", "lt2": "E9EFF6", "accent1": "D9541E",
+	"accent2": "00856A", "accent3": "6D5BD0", "accent4": "F2B544", "accent5": "1F6FB5", "accent6": "8A96A3",
 	"hlink": "2B6CB0", "folHlink": "6D5BD0"}
 
 prs = Presentation()
@@ -45,7 +51,7 @@ for rel in prs.slide_masters[0].part.rels.values():
 				el.remove(child)
 			etree.SubElement(el, qn("a:srgbClr")).set("val", value)
 		for f in root.iter(qn("a:latin")):
-			f.set("typeface", "Calibri")
+			f.set("typeface", "Inter")
 		rel.target_part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
 layout = prs.slide_layouts[5]  # Title Only
@@ -65,7 +71,7 @@ for holder in (prs.slide_masters[0], layout):
 
 
 def fonts(bold):
-	return "/usr/share/fonts/truetype/crosextra/Carlito-%s.ttf" % ("Bold" if bold else "Regular")
+	return os.path.join(HERE, "fonts", "Inter-%s.otf") % ("Bold" if bold else "Regular")
 
 
 def runs_of(text):
@@ -74,7 +80,7 @@ def runs_of(text):
 
 
 def lines(text, width, size, bold=False):
-	"""Count wrapped lines, measured with Carlito (same widths as Calibri)."""
+	"""Count wrapped lines, measured with the real font."""
 	px = 10
 	reg, bld = (ImageFont.truetype(fonts(b), size * px) for b in (bold, True))
 	limit, x, n = width / 2.54 * 72 * px, 0, 1
@@ -87,7 +93,7 @@ def lines(text, width, size, bold=False):
 	return n
 
 
-LINE = 1.2207 * 2.54 / 72  # single spacing for Calibri, cm per point
+LINE = 1.2102 * 2.54 / 72  # single spacing for Inter, cm per point
 
 
 def paint(shape, fill=None, line=None, weight=1.5):
@@ -138,15 +144,22 @@ def textbox(x, y, w, h, paras, name, parent=None, **kw):
 
 
 # ---- blocks: each is (height, draw(x, y)) ----
-def heading(text, color):
-	h = HEAD * LINE
-	def draw(x, y):
-		ring = S.add_shape(MSO_SHAPE.OVAL, Cm(x + 0.15), Cm(y + h / 2 - 0.62), Cm(1.3), Cm(1.3))
-		ring.name = "Heading ring"
-		paint(ring, WHITE, color, 9)
-		textbox(x + 2.1, y, COL - 2.1, h, [text], "Heading: " + text, size=HEAD, bold=True)
-	assert lines(text, COL - 2.1, HEAD, True) == 1, text
-	return h, draw
+BAR = 2.9
+
+
+def card(x, y, h, title, color):
+	"""White card with a filled heading bar, the house style of earlier posters."""
+	body = S.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Cm(x), Cm(y), Cm(CARD), Cm(h))
+	body.name, body.adjustments[0] = "Card: " + title, 0.6 / min(CARD, h)
+	paint(body, WHITE)
+	bar = S.add_shape(MSO_SHAPE.ROUND_2_SAME_RECTANGLE, Cm(x), Cm(y), Cm(CARD), Cm(BAR))
+	bar.name, bar.adjustments[0] = "Heading bar", 0.6 / BAR
+	paint(bar, color)
+	ring = S.add_shape(MSO_SHAPE.OVAL, Cm(x + PAD), Cm(y + BAR / 2 - 0.55), Cm(1.1), Cm(1.1))
+	ring.name = "Heading ring"
+	paint(ring, color, WHITE, 8)
+	assert lines(title, COL - 1.9, HEAD, True) == 1, title
+	textbox(x + PAD + 1.9, y, COL - 1.9, BAR, [title], "Heading: " + title, size=HEAD, bold=True, color=WHITE, anchor=MSO_ANCHOR.MIDDLE)
 
 
 def para(paras, bullet=True, size=BODY, after=9, color=INK, name="Text"):
@@ -220,7 +233,7 @@ def architecture():
 def split_map():
 	"""The three-site sample network, coloured by the node that simulated it."""
 	k = COL / 1240
-	h = 905 * k
+	h = 890 * k
 	def draw(x, y):
 		g = S.add_group_shape()
 		g.name = "Split map"
@@ -259,8 +272,8 @@ def table():
 	rows = [("Network", "Parts", "Packets", "Per window")]
 	for name, parts in pick:
 		r = next(r for r in DATA["split"] if r["name"] == name and r["parts"] == parts)
-		rows.append((name.replace(" with backup path", ""), str(parts), f"{r['packets']:,}", f"{r['packets'] / r['windows']:,.1f}"))
-	rh, widths = 1.45, (9.7, 3.4, 5.6, 6.0)
+		rows.append((name.replace(" with backup path", "").replace("Multi-region backbone", "Backbone"), str(parts), f"{r['packets']:,}", f"{r['packets'] / r['windows']:,.1f}"))
+	rh, widths = 1.4, (9.7, 3.2, 5.6, 6.4)
 	h = rh * len(rows)
 	def draw(x, y):
 		fr = S.add_table(len(rows), 4, Cm(x), Cm(y), Cm(COL), Cm(h))
@@ -282,7 +295,7 @@ def table():
 	return h, draw
 
 
-def chart(series, xaxis, yaxis, alt, labels=None, legend=False, h=15.4):
+def chart(series, xaxis, yaxis, alt, labels=None, legend=False, h=12.4):
 	"""series: (name, points, theme colour, 'line' | 'dots' | 'both')"""
 	def draw(x, y):
 		cd = XyChartData()
@@ -316,11 +329,11 @@ def chart(series, xaxis, yaxis, alt, labels=None, legend=False, h=15.4):
 			if kind == "dots":
 				s.format.line.fill.background()
 			else:
-				s.format.line.color.theme_color, s.format.line.width = color, Pt(6)
+				s.format.line.color.theme_color, s.format.line.width = color, Pt(5)
 			if kind == "line":
 				s.marker.style = XL_MARKER_STYLE.NONE
 			else:
-				s.marker.style, s.marker.size = XL_MARKER_STYLE.CIRCLE, 24
+				s.marker.style, s.marker.size = XL_MARKER_STYLE.CIRCLE, 20
 				s.marker.format.fill.solid()
 				s.marker.format.fill.fore_color.theme_color = color
 				s.marker.format.line.color.theme_color, s.marker.format.line.width = WHITE, Pt(3)
@@ -337,101 +350,171 @@ theory = [(r / 100, 1 / (1 - r / 100)) for r in range(30, 96)]
 detect = ("Detection time (% of campaign)", 20, 80, 10, "0")
 sub = lambda text: para([text], bullet=False, name="Graph title")
 
-LEFT = [
-	[heading("Introduction", N1), para([
-		"Engineers simulate a network before they build it, but one run of a random model is only **one sample**. Reliable results need many runs [1].",
-		"A large network can also take too long on one computer.",
-		"Teaching labs already own ordinary computers that sit **idle for much of the day**.",
-		"We built a platform that shares simulation work among **equal computers**, with no permanent central server.",
-	])],
-	[heading("Objectives", N1), para([
-		"Let **any node** accept a run, plan it and collect the results.",
-		"Split one simulation across machines **without changing its results**.",
-		"Teach how cyber attacks unfold **without sending real traffic**.",
-		"Let students draw, run and compare networks **in a browser**.",
-	])],
-	[heading("System Architecture", N1), architecture(),
-		caption("Every node runs the same program. Node 2 coordinates in this example, and any node can take that role.")],
-	[heading("Methodology", N1), para([
-		"**Replicate:** nodes run independent copies with different seeds. Results carry 95% confidence intervals.",
-		"**Split:** one network is cut into parts that advance together in safe time windows [2]. The delay of the cut links sets the window length.",
-		"**Repeat:** each flow and router has its own seeded random stream, so results do not depend on where a part runs.",
-		"**Built with** Go, Python with SimPy [3], React, SQLite and Docker.",
-	])],
+WHY, HOW, FOUND = N1, N2, N3
+COLUMNS = [
+	[
+		("Introduction", WHY, [para([
+			"One run of a random network model is only **one sample**. Reliable results need many runs [1].",
+			"A large network can take too long on one computer.",
+			"Teaching labs own ordinary computers that sit **idle for much of the day**.",
+			"Our platform shares simulation work among **equal computers**, with no permanent central server.",
+		])]),
+		("Objectives", WHY, [para([
+			"Let **any node** accept, plan and collect a run.",
+			"Split one simulation **without changing its results**.",
+			"Teach how cyber attacks unfold **without sending real traffic**.",
+			"Let students work **in a browser**.",
+		])]),
+		("Methodology", HOW, [para([
+			"**Replicate:** nodes run copies with different seeds and report 95% confidence intervals.",
+			"**Split:** one network is cut into parts that advance together in safe time windows [2].",
+			"**Repeat:** each flow and router has its own seeded random stream.",
+			"**Built with** Go, Python with SimPy [3], React, SQLite and Docker.",
+		])]),
+		("Acknowledgements", INK, [para([
+			"We thank our advisor, Dr. Shahnewaz Siddique, and the ECE Department of North South University for their guidance and support.",
+		], bullet=False)]),
+	],
+	[
+		("System Architecture", HOW, [architecture(),
+			caption("Every node runs the same program. Any node can take the coordinator role.")]),
+		("One Network, Three Nodes", HOW, [split_map(),
+			caption("The planner cut only the six long-distance links (dashed). 14,462 packets crossed.")]),
+	],
+	[
+		("Browser Interface", HOW, [
+			picture(os.path.join(ASSETS, "network-canvas-print.png"), "Screenshot of the network editor with the three-site sample network"),
+			caption("Network editor with the three-site sample.")]),
+		("Split Run Results", FOUND, [para([
+			"Splitting pays off only when each time window holds much more work than one network round trip.",
+		], bullet=False), table(), caption("Packets sent, and packets per time window.")]),
+		("Conclusion", FOUND, [para([
+			"Copies survive a lost node. A split run stops and can be repeated with the same seed.",
+			"Ordinary computers can support **trustworthy simulation studies** and safe security education.",
+			"**Next:** checkpoints for split runs, automatic node discovery and TCP behaviour.",
+		])]),
+	],
+	[
+		("Results", FOUND, [
+			sub("**Simulation matches queueing theory**"),
+			chart([("Theory", theory, INK, "line"), ("Simulation", [(r["rho"], r["w"]) for r in mm1], N1, "dots")],
+				("Load", 0.2, 1.0, 0.2, "0.0"), ("Mean time in system", 0, 25, 5, "0"),
+				"Mean time in system against load: simulated dots lie on the theory curve", legend=True),
+			sub("**Late DDoS detection triples lost requests**"),
+			chart([("Requests lost (%)", [p[:2] for p in sweep["ddos"]], N2, "both")], detect, ("Requests lost (%)", 0, 30, 10, "0"),
+				"Requests lost rise from 7.0% to 22.2% as detection moves from 30% to 70% of the campaign", {0: XL_LABEL_POSITION.ABOVE, 4: XL_LABEL_POSITION.ABOVE}),
+			sub("**The same delay lets a worm spread 4x wider**"),
+			chart([("Peak infected hosts (%)", [p[:2] for p in sweep["worm"]], N3, "both")], detect, ("Infected hosts (%)", 0, 100, 25, "0"),
+				"Peak infected hosts rise from 21.7% to 93.3% as detection moves from 30% to 70% of the campaign", {0: XL_LABEL_POSITION.ABOVE, 4: XL_LABEL_POSITION.LEFT}),
+		]),
+		("References", INK, [para([
+			"[1] Pawlikowski et al., IEEE Commun. Mag., 2002.",
+			"[2] Fujimoto, Commun. ACM, 1990.",
+			"[3] SimPy, simpy.readthedocs.io.",
+		], bullet=False, size=SMALL, after=3, name="References")]),
+	],
 ]
-MIDDLE = [
-	[heading("One Network, Three Nodes", N2), split_map(),
-		caption("The planner found the three sites and cut only the six long-distance links (dashed). 14,462 packets crossed between nodes.")],
-	[heading("Split Run Results", N2), para([
-		"All 11 split runs were **identical** to the same simulation on one node.",
-		"Splitting pays off only when each window holds much more work than one network round trip.",
-	]), table(), caption("Packets sent and packets per time window, for 300 s of simulated time. More per window suits splitting better.")],
-	[heading("When a Node Fails", N2), para([
-		"**Repeated copies survive.** One of three nodes was stopped during a batch of 120 copies. The other two finished it with unchanged statistics.",
-		"**A split run stops** and names the lost node. The user can repeat it with the same seed.",
-	])],
-	[heading("Browser Interface", N2),
-		picture(os.path.join(ASSETS, "network-editor-print.png"), "Screenshot of the network editor with the three-site sample network and the controls for a split run"),
-		caption("The network editor, ready to split the three-site network between three nodes.")],
-]
-RIGHT = [
-	[heading("Results", N3), sub("**The simulator agrees with queueing theory** within 4% at every load tested."),
-		chart([("Theory", theory, INK, "line"), ("Simulation (mean of 100 copies)", [(r["rho"], r["w"]) for r in mm1], N1, "dots")],
-			("Load", 0.2, 1.0, 0.2, "0.0"), ("Mean time in system", 0, 25, 5, "0"),
-			"Mean time in system against load: simulated dots lie on the theory curve", legend=True, h=16.6)],
-	[sub("**Traffic flood:** detecting a DDoS late triples the share of requests lost."),
-		chart([("Requests lost (%)", [p[:2] for p in sweep["ddos"]], N2, "both")], detect, ("Requests lost (%)", 0, 30, 10, "0"),
-			"Requests lost rise from 7.0% to 22.2% as detection moves from 30% to 70% of the campaign", {0: XL_LABEL_POSITION.ABOVE, 4: XL_LABEL_POSITION.ABOVE})],
-	[sub("**Worm:** the same delay more than quadruples the number of infected hosts."),
-		chart([("Peak infected hosts (%)", [p[:2] for p in sweep["worm"]], N3, "both")], detect, ("Peak infected hosts (%)", 0, 100, 25, "0"),
-			"Peak infected hosts rise from 21.7% to 93.3% as detection moves from 30% to 70% of the campaign", {0: XL_LABEL_POSITION.ABOVE, 4: XL_LABEL_POSITION.LEFT}),
-		caption("Simulated campaigns, mean of 20 seeds per point.")],
-	[heading("Conclusion", N3), para([
-		"A small group of ordinary computers can support **trustworthy simulation studies** and safe security education.",
-		"**Next:** checkpoints for split runs, automatic node discovery and TCP behaviour.",
-	])],
-	[heading("References", N3), para([
-		"[1] K. Pawlikowski et al., IEEE Commun. Mag., 40(1), 2002.",
-		"[2] R. M. Fujimoto, Commun. ACM, 33(10), 1990.",
-		"[3] Team SimPy, simpy.readthedocs.io, 2026.",
-	], bullet=False, size=SMALL, after=4, name="References")],
+KEY_FIGURES = [
+	("11 of 11", "split runs identical to one node", N1),
+	("Under 4%", "from queueing theory at every load", N2),
+	("120 of 120", "copies done after losing a node", N3),
+	("3 equal peers", "and no permanent central server", T.ACCENT_5),
 ]
 
-# ---- header ----
-band = S.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, Cm(W), Cm(14.5))
+# ---- page background and header ----
+slide.background.fill.solid()
+slide.background.fill.fore_color.theme_color = PANEL
+band = S.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, Cm(W), Cm(HEADER + 1.3 + STRIP / 2))
 band.name = "Header background"
 paint(band, INK)
-tile = S.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Cm(MARGIN), Cm(2.9), Cm(7.6), Cm(8.7))
-tile.name, tile.adjustments[0] = "Logo background", 0.05
-paint(tile, WHITE)
-logo = S.add_picture(os.path.join(ASSETS, "nsu-logo.jpg"), Cm(MARGIN + 0.7), Cm(3.58), Cm(6.2))
+
+
+def network_pattern():
+	"""Quiet network drawing at both ends of the header, away from the title."""
+	import random
+	rnd = random.Random(2026)
+	g = S.add_group_shape()
+	g.name = "Header network pattern"
+	for x0, x1 in ((0.8, 21), (W - 21, W - 0.8)):
+		pts = []
+		while len(pts) < 17:
+			p = (rnd.uniform(x0, x1), rnd.uniform(0.8, HEADER + 0.4))
+			if all((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 > 7 for q in pts):
+				pts.append(p)
+		shapes = []
+		for i, p in enumerate(pts):
+			for q in sorted(pts[:i], key=lambda q: (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2)[:2]:
+				c = g.shapes.add_connector(MSO_CONNECTOR.STRAIGHT, Cm(p[0]), Cm(p[1]), Cm(q[0]), Cm(q[1]))
+				c.line.color.theme_color, c.line.width = T.TEXT_2, Pt(2.5)
+		for p in pts:
+			node(g, p[0] - 0.3, p[1] - 0.3, 0.6, 0.6, None, T.TEXT_2, shape=MSO_SHAPE.OVAL)
+
+
+network_pattern()
+logo_h = 10.6
+logo_w = logo_h * 0.8495
+plate = S.add_shape(MSO_SHAPE.OVAL, Cm(5.0), Cm(1.9), Cm(logo_w + 0.8), Cm(logo_h + 0.8))
+plate.name = "Logo background"
+paint(plate, WHITE)
+logo = S.add_picture(os.path.join(ASSETS, "nsu-logo-print.png"), Cm(5.4), Cm(2.3), Cm(logo_w), Cm(logo_h))
 logo.name = "NSU logo"
 logo._element.nvPicPr.cNvPr.set("descr", "North South University logo")
+
+
+def emblem(cx, cy, r):
+	"""Three connected peers: the project's own mark, balancing the logo."""
+	from math import cos, pi, sin
+	g = S.add_group_shape()
+	g.name = "Project emblem"
+	node(g, cx - r - 2.2, cy - r - 2.2, 2 * r + 4.4, 2 * r + 4.4, None, WHITE, shape=MSO_SHAPE.OVAL)
+	pts = [(cx + r * cos(a), cy + 0.5 + r * sin(a)) for a in (-pi / 2, pi / 6, 5 * pi / 6)]
+	for i in range(3):
+		link(g, *pts[i], *pts[(i + 1) % 3], color=INK, weight=12)
+	for p, c in zip(pts, (N1, N2, N3)):
+		node(g, p[0] - 1.35, p[1] - 1.35, 2.7, 2.7, None, c, WHITE, shape=MSO_SHAPE.OVAL, weight=6)
+
+
+emblem(W - 5.0 - 5.2, 7.6, 3.0)
 title = S.title
 S._spTree.remove(title._element)
 S._spTree.append(title._element)  # above the header background
-hx = MARGIN + 9.6
-hw = W - MARGIN - hx
-title.left, title.top, title.width, title.height = Cm(hx), Cm(2.8), Cm(hw), Cm(TITLE * LINE)
-write(title.text_frame, ["A Peer-to-Peer Platform for Distributed Discrete-Event Network Simulation"], size=TITLE, color=WHITE, bold=True)
-textbox(hx, 6.6, hw, 5.2, [
-	"[Student name 1, ID]   [Student name 2, ID]   [Student name 3, ID]   [Student name 4, ID]",
-	"Faculty advisor: [Advisor name and rank]",
+hx, hw = 18.5, W - 37.0
+title.left, title.top, title.width, title.height = Cm(hx), Cm(1.5), Cm(hw), Cm(2 * TITLE * LINE)
+write(title.text_frame, ["A Peer-to-Peer Platform for Distributed", "Discrete-Event Network Simulation"], size=TITLE, color=WHITE, bold=True, align=PP_ALIGN.CENTER)
+textbox(hx, 7.3, hw, 5.4, [
+	"**Md Shadman Shihab** (2231639642)   |   **Md Nafiul Alam Chowdhury** (2231774642)",
+	"Advisor: **Dr. Shahnewaz Siddique**",
 	"Department of Electrical and Computer Engineering, North South University",
-], "Authors", size=32, color=WHITE, after=8)
+], "Authors", size=32, color=WHITE, after=8, align=PP_ALIGN.CENTER)
 
-# ---- flow the columns: fixed gaps inside a section, slack shared between sections ----
-INNER = 0.7
-for i, sections in enumerate((LEFT, MIDDLE, RIGHT)):
-	used = sum(sum(b[0] for b in s) + INNER * (len(s) - 1) for s in sections)
-	between = (BOTTOM - TOP - used) / (len(sections) - 1)
-	print("column %d: used %.1f cm, %.2f cm between sections" % (i + 1, used, between))
-	y = TOP
-	for s in sections:
-		for h, draw in s:
-			draw(MARGIN + i * (COL + GAP), y)
-			y += h + INNER
-		y += between - INNER
+# ---- key figures, straddling the edge of the header ----
+for i, (big, small, color) in enumerate(KEY_FIGURES):
+	x, y = MARGIN + i * (CARD + GAP), HEADER + 1.3
+	tile = S.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Cm(x), Cm(y), Cm(CARD), Cm(STRIP))
+	tile.name, tile.adjustments[0] = "Key figure tile", 0.6 / STRIP
+	paint(tile, WHITE)
+	assert lines(big, COL, TITLE, True) == 1 and lines(small, COL, SMALL) == 1, big
+	textbox(x + PAD, y + 0.45, COL, TITLE * LINE, [big], "Key figure", size=TITLE, bold=True, color=color, align=PP_ALIGN.CENTER)
+	textbox(x + PAD, y + 3.1, COL, SMALL * LINE, [small], "Key figure label", size=SMALL, color=INK, align=PP_ALIGN.CENTER)
+
+# ---- cards: each column fills the page, spare height is shared inside the cards ----
+INNER = 0.45
+for i, cards in enumerate(COLUMNS):
+	used = sum(BAR + 2 * INNER + sum(b[0] for b in blocks) + INNER * (len(blocks) - 1) for _, _, blocks in cards) + GAP * (len(cards) - 1)
+	slots = sum(len(blocks) + 1 for _, _, blocks in cards)
+	extra = (BOTTOM - TOP - used) / slots
+	print("column %d: used %.1f of %.1f cm, %.2f cm around blocks" % (i + 1, used, BOTTOM - TOP, INNER + extra))
+	if extra < 0:
+		print("  TOO FULL")
+	x, y, space = MARGIN + i * (CARD + GAP), TOP, INNER + extra
+	for title_text, color, blocks in cards:
+		h = BAR + sum(b[0] for b in blocks) + space * (len(blocks) + 1)
+		card(x, y, h, title_text, color)
+		by = y + BAR + space
+		for bh, draw in blocks:
+			draw(x + PAD, by)
+			by += bh + space
+		y += h + GAP
 
 prs.core_properties.title = "A Peer-to-Peer Platform for Distributed Discrete-Event Network Simulation"
 prs.core_properties.author = ""
