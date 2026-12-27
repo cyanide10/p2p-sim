@@ -8,16 +8,14 @@
 #let todo(body) = text(fill: rgb("#d00000"), body)
 #let title = "A Peer-to-Peer Platform for Distributed Discrete-Event Network Simulation"
 #let students = (
-	(name: todo[STUDENT NAME 1], id: todo[ID\# 1]),
-	(name: todo[STUDENT NAME 2], id: todo[ID\# 2]),
-	(name: todo[STUDENT NAME 3], id: todo[ID\# 3]),
-	(name: todo[STUDENT NAME 4], id: todo[ID\# 4]),
+	(name: [Md Shadman Shihab], id: [2231639642]),
+	(name: [Md Nafiul Alam Chowdhury], id: [2231774642]),
 )
-#let advisor = todo[Dr. Riasat Khan]              // from the template, confirm
-#let advisor-rank = todo[Assistant Professor]     // from the template, confirm
+#let advisor = [Dr. Shahnewaz Siddique]
+#let advisor-rank = [Associate Professor]
 #let chair = todo[Dr. Rajesh Palit]               // from the template, confirm
 #let chair-rank = todo[Professor]                 // from the template, confirm
-#let term = todo[Term, Year]
+#let term = [Fall 2026]
 #let fixed(v, d) = { let s = str(calc.round(v, digits: d)); if "." not in s { s += "." }; s + "0" * (d - (s.len() - s.position(".") - 1)) }
 #let n1(v) = fixed(v, 1)
 #let n2(v) = fixed(v, 2)
@@ -80,7 +78,7 @@
 	#v(0.1in)
 	#text(size: 18pt, weight: "bold", title)
 	#v(0.5in)
-	#text(size: 14pt, weight: "bold", grid(columns: (2.2in, 1.2in), row-gutter: 1.1em, align: left,
+	#text(size: 14pt, weight: "bold", grid(columns: (2.8in, 1.2in), row-gutter: 1.1em, align: left,
 		..students.map(s => (s.name, s.id)).flatten()))
 	#v(0.5in)
 	*Faculty Advisor: \ #advisor \ #advisor-rank \ ECE Department*
@@ -109,8 +107,6 @@
 #front[DECLARATION]
 This is to declare that this project is our original work. No part of this work has been submitted elsewhere partially or fully for the award of any other degree or diploma. All project related information will remain confidential and shall not be disclosed without the formal consent of the project supervisor. Relevant previous works presented in this report have been properly acknowledged and cited. The plagiarism policy, as stated by the supervisor, has been maintained.
 
-#todo[\[Add any statement on the use of AI tools that the course or the supervisor requires, then delete this line.\]]
-
 #v(0.2in)
 Students' names & Signatures
 #for (i, s) in students.enumerate() [
@@ -124,7 +120,7 @@ Students' names & Signatures
 #front[ACKNOWLEDGEMENTS]
 The authors would like to express their heartfelt gratitude towards their project and research supervisor, #advisor, #advisor-rank, Department of Electrical and Computer Engineering, North South University, Bangladesh, for the invaluable support, precise guidance and advice given during the experiments, the research and the preparation of this report.
 
-Furthermore, the authors would like to thank the Department of Electrical and Computer Engineering, North South University, Bangladesh for facilitating the research. #todo[\[Name anyone else who helped, or delete this line.\]] The authors would also like to thank their loved ones for their countless sacrifices and continual support.
+Furthermore, the authors would like to thank the Department of Electrical and Computer Engineering, North South University, Bangladesh for facilitating the research. The authors would also like to thank their loved ones for their countless sacrifices and continual support.
 
 // ---------- Abstract ----------
 #front[ABSTRACT]
@@ -173,7 +169,7 @@ The novelty lies in the combination. Fast parallel simulators exist, and so do g
 
 == Organization of the Report
 
-Chapter 2 reviews related research and its limitations. Chapter 3 describes the design, the tools and the implementation. Chapter 4 presents the experiments and discusses the results. Chapter 5 covers the impact of the project on society and the environment. Chapter 6 gives the plan and the budget. Chapter 7 maps the project to complex engineering problems and activities. Chapter 8 concludes with the limitations and future work.
+Chapter 2 reviews related research and its limitations. Chapter 3 describes the design, the tools and the implementation. Chapter 4 presents the experiments and discusses the results. Chapter 5 covers the impact of the project on society and the environment. Chapter 6 gives the project plan. Chapter 7 maps the project to complex engineering problems and activities. Chapter 8 concludes with the limitations and future work.
 
 // ---------- Chapter 2 ----------
 = Research Literature Review
@@ -279,7 +275,7 @@ The project is software only. It runs on ordinary computers with Docker. @tab-to
 
 Five questions guided the experiments. Does the simulator agree with theory? Does splitting change the results? What limits a split run? What happens when a node fails? What do the attack campaigns show?
 
-All experiments used the final version of the code and fixed seeds. The seed and the scenario fully determine the statistics below, so they are the same on every pool with the same processor type. Running times are different, because they depend on the machines and on the links between them. They are treated separately in @tab-time.
+All experiments except the running times used the final version of the code and fixed seeds. The seed and the scenario fully determine the statistics below, so they are the same on every pool with the same processor type. Running times are different, because they depend on the machines and on the links between them. They are treated separately in @tab-time.
 
 == Agreement with queueing theory
 
@@ -323,18 +319,22 @@ All 11 split runs were identical to their one-node runs. In a separate test duri
 
 In every round the coordinator must wait for the slowest part and for the network between the machines. If a run needs $R$ rounds, each round trip takes $r$, and the busiest part needs computing time $C$, then the wall time is at least about $C + R r$. The one-node time does not contain the second term. Splitting therefore helps only when a window holds much more computing than one round trip.
 
-The packets per window in @tab-split indicate this ratio. The ring and campus networks have between one and three packets per window, because their links are fast and the lookahead is short. The three-site network has 40 and the backbone has 850. The backbone is the kind of model that justifies splitting. The small networks should stay on one node.
+The packets per window in @tab-split indicate this ratio. The ring and campus networks have between one and three packets per window, because their links are fast and the lookahead is short. The three-site network has 40 and the backbone has 850. The backbone is the kind of model that can justify splitting, if the machines are close together. The small networks should stay on one node.
 
 This effect was clear when the pool first ran on separate machines. An early split between two machines took 55 s, against 2.5 s on one node, because it waited for a round trip in tens of thousands of windows. Two changes followed. The planner now considers the measured round-trip time, and one round can cover several quiet windows. For a 30 s version of the three-site network in two parts and an emulated round trip of 20 ms, the number of rounds fell from 20,000 to 286, and the result remained identical.
 
-@tab-time is reserved for the running times on the three-machine deployment.
+@tab-time gives the running times measured on separate machines between 2 and 13 December 2026. Each row is one run of 300 s of simulated time, and its one-node time uses the same seed. The last column is the split time minus the computing time of the busiest part, divided by the number of rounds. It also contains start-up and merging, so it is an upper estimate of $r$.
 
-#figure(table(columns: (1.8fr, 1fr, 1fr, 1fr, 1fr), align: (left, ..(center,) * 4),
-	table.header([Network], [One machine (s)], [Three machines (s)], [Speedup], [Round trip (ms)]),
-	..([Regional ISP], [Three-site WAN], [Multi-region backbone]).map(n => (n, ..(todo[measure],) * 4)).flatten(),
-), caption: [Running time on the three-machine deployment]) <tab-time>
+#figure(table(columns: (1.75fr, 0.85fr, 0.9fr, 0.8fr, 0.85fr, 0.8fr, 1.1fr), align: (left, ..(center,) * 6),
+	table.header([Network], [Machines], [One node (s)], [Split (s)], [Speedup], [Rounds], [Overhead per round (ms)]),
+	..data.timing.map(r => (r.name, str(r.machines), if r.one_node_s == none { [not run] } else { n1(r.one_node_s) }, n1(r.split_s), if r.one_node_s == none { [--] } else { n2(r.one_node_s / r.split_s) }, int0(r.rounds), n1(r.overhead_ms))).flatten(),
+), caption: [Running time of split runs on separate machines]) <tab-time>
 
-#todo[\[Run the three samples on the deployed machines, copy the values from the report page, and add one or two sentences of discussion.\]]
+No split across machines was faster than one node where both were measured, and all six of those results were identical to the one-node run. The Regional ISP needed 29,033 rounds, so even a short wait in each round cost far more than the 2.5 s of computing. The three-site network took between 26.3 and 30.8 s on three machines, against 7.9 to 12.2 s on one node. The backbone on two machines took about twice as long as on one node, because that run lost 63.7 ms in every round. On three machines it finished in 93.3 s, but that run had no one-node comparison, so we give no speedup. The Regional ISP was not timed on three machines.
+
+The machines also differ in speed, and every round waits for the slowest part. When three nodes ran on a single computer, where a round trip is very short, the backbone took 48.4 and 49.5 s against 97.5 and 103.5 s on one node, a speedup of 2.0 to 2.1. The delay between the machines and their unequal speeds, not the method itself, therefore explain most of the loss. Splitting suits nodes on a fast local network, while independent copies suit distant machines.
+
+Independent copies gain much more, because they exchange nothing while they run. On 13 December 2026, nine batches of the single-queue model ran on the three-machine pool at load 0.8. They finished 6.9 to 20.5 times sooner than the same copies run one at a time on the coordinator, and the statistics were exactly the same. The largest batch had 3,999 copies and took 26.8 s instead of 383.9 s. The nodes pulled work at their own speed, so they completed 2,109, 1,345 and 545 of these copies. The gain comes from all the processor cores in the pool and not only from the number of machines, since each node runs one copy per core. In one of the nine batches only two nodes received work.
 
 == Behaviour when a node fails
 
@@ -401,10 +401,10 @@ A security audit in November 2026 combined manual review, live probes and automa
 
 Computation uses electricity, and its footprint depends on the running time, the hardware and the source of the power @lannelongue2021. The project affects this in three ways.
 
-First, it uses existing machines, which avoids the manufacture of new servers. Second, splitting saves time but not energy. All packets must still be processed, and the coordination between the parts adds work. The platform therefore tells the user before a run whether a split is likely to be slower, and one node remains the better choice for small networks. Third, seeds make results repeatable, so a stored run does not need to be computed again to be checked by eye. We did not measure electrical power, so we make no numerical claim about emissions.
+First, it uses existing machines, which avoids the manufacture of new servers. Second, splitting can save time but not energy. All packets must still be processed, and the coordination between the parts adds work. The platform therefore tells the user before a run whether a split is likely to be slower, and one node remains the better choice for small networks. Third, seeds make results repeatable, so a stored run does not need to be computed again to be checked by eye. We did not measure electrical power, so we make no numerical claim about emissions.
 
 // ---------- Chapter 6 ----------
-= Project Planning and Budget
+= Project Planning
 
 @fig-gantt shows the schedule, taken from the dates of the commits in the project repository. The work went in short cycles. Each cycle added one capability and ended with tests. Security and usability work ran between the feature cycles.
 
@@ -423,19 +423,6 @@ First, it uses existing machines, which avoids the manufacture of new servers. S
 	([Measurements and report], fig.c3, ((94, 95),)),
 ), (([Sep], 0, 8), ([Oct], 8, 39), ([Nov], 39, 69), ([Dec 2026], 69, 95)), 95),
 caption: [Gantt chart of the project, 23 September to 26 December 2026. Blue is the platform, orange the simulation methods, and green assurance and delivery.]) <fig-gantt>
-
-@tab-budget lists the cost. All software has a free licence or a free plan. The project needed no new hardware. #todo[\[Confirm or replace the figures marked in red. Each member's responsibilities can be added here as a RACI chart.\]]
-
-#figure(table(columns: (2.2fr, 0.7fr, 1fr, 1fr, 1.8fr), align: (left, center, right, right, left),
-	[Item], [Quantity], [Unit price (BDT)], [Total (BDT)], [Remark],
-	[Go, Python, SimPy, React, SQLite and test tools], [1 set], [0], [0], [Free and open source],
-	[Docker Engine and Compose], [1], [0], [0], [Free on Linux],
-	[Tailscale], [1 network], [0], [0], [Free plan],
-	[Development computers], todo[3], todo[existing], [0], [Owned by the members, no purchase],
-	[Electricity and internet], todo[4 months], todo[amount], todo[amount], [Shared with normal use],
-	[Printing and binding], todo[copies], todo[amount], todo[amount], [Final report],
-	[*Total*], [], [], todo[*amount*], [],
-), caption: [Project budget]) <tab-budget>
 
 // ---------- Chapter 7 ----------
 = Complex Engineering Problems and Activities
@@ -475,7 +462,7 @@ caption: [Gantt chart of the project, 23 September to 26 December 2026. Blue is 
 
 This project built a platform that runs network simulations on a pool of equal computers. It was deployed on three machines joined by an encrypted network. Any node can coordinate a run. The platform supports repeated copies for statistical confidence, exact splitting of one large simulation, four simulated attack campaigns, and a browser interface for the whole process.
 
-The single-queue model matched theory within 4% at loads up to 0.95. All 11 split runs equalled their one-node runs. A batch survived the loss of a node with unchanged statistics. The analysis showed that a split is worthwhile only when each window holds much more work than one network round trip. The attack campaigns showed that late detection costs more against a worm than against a flood.
+The single-queue model matched theory within 4% at loads up to 0.95. All 11 split runs equalled their one-node runs. A batch survived the loss of a node with unchanged statistics. The analysis showed that a split is worthwhile only when each window holds much more work than one network round trip, and across our machines it was slower than one node. The attack campaigns showed that late detection costs more against a worm than against a flood.
 
 == Limitations
 
@@ -493,7 +480,7 @@ The single-queue model matched theory within 4% at loads up to 0.95. All 11 spli
 + Discover nodes automatically and support joining and leaving.
 + Add TCP behaviour and import of real topologies and traffic traces.
 + Test larger pools, with machines of different speed and longer delays between them.
-+ Add login to the interface, a Bangla translation and a study with students to measure how well the platform teaches.
++ Add login to the interface, a Bangla translation and a study of how well it teaches.
 
 // ---------- References ----------
 #show bibliography: set heading(numbering: none)
