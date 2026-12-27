@@ -275,7 +275,7 @@ The project is software only. It runs on ordinary computers with Docker. @tab-to
 
 Five questions guided the experiments. Does the simulator agree with theory? Does splitting change the results? What limits a split run? What happens when a node fails? What do the attack campaigns show?
 
-All experiments used the final version of the code and fixed seeds. The seed and the scenario fully determine the statistics below, so they are the same on every pool with the same processor type. Running times are different, because they depend on the machines and on the links between them. They are treated separately in @tab-time.
+All experiments except the running times used the final version of the code and fixed seeds. The seed and the scenario fully determine the statistics below, so they are the same on every pool with the same processor type. Running times are different, because they depend on the machines and on the links between them. They are treated separately in @tab-time.
 
 == Agreement with queueing theory
 
@@ -319,18 +319,20 @@ All 11 split runs were identical to their one-node runs. In a separate test duri
 
 In every round the coordinator must wait for the slowest part and for the network between the machines. If a run needs $R$ rounds, each round trip takes $r$, and the busiest part needs computing time $C$, then the wall time is at least about $C + R r$. The one-node time does not contain the second term. Splitting therefore helps only when a window holds much more computing than one round trip.
 
-The packets per window in @tab-split indicate this ratio. The ring and campus networks have between one and three packets per window, because their links are fast and the lookahead is short. The three-site network has 40 and the backbone has 850. The backbone is the kind of model that justifies splitting. The small networks should stay on one node.
+The packets per window in @tab-split indicate this ratio. The ring and campus networks have between one and three packets per window, because their links are fast and the lookahead is short. The three-site network has 40 and the backbone has 850. The backbone is the kind of model that can justify splitting, if the machines are close together. The small networks should stay on one node.
 
 This effect was clear when the pool first ran on separate machines. An early split between two machines took 55 s, against 2.5 s on one node, because it waited for a round trip in tens of thousands of windows. Two changes followed. The planner now considers the measured round-trip time, and one round can cover several quiet windows. For a 30 s version of the three-site network in two parts and an emulated round trip of 20 ms, the number of rounds fell from 20,000 to 286, and the result remained identical.
 
-@tab-time is reserved for the running times on the three-machine deployment.
+@tab-time gives the running times measured on separate machines between 2 and 13 December 2026. Each row is one run of 300 s of simulated time, and its one-node time uses the same seed. The last column is the split time minus the computing time of the busiest part, divided by the number of rounds. It also contains start-up and merging, so it is an upper estimate of $r$.
 
-#figure(table(columns: (1.8fr, 1fr, 1fr, 1fr, 1fr), align: (left, ..(center,) * 4),
-	table.header([Network], [One machine (s)], [Three machines (s)], [Speedup], [Round trip (ms)]),
-	..([Regional ISP], [Three-site WAN], [Multi-region backbone]).map(n => (n, ..(todo[measure],) * 4)).flatten(),
-), caption: [Running time on the three-machine deployment]) <tab-time>
+#figure(table(columns: (1.75fr, 0.85fr, 0.9fr, 0.8fr, 0.85fr, 0.8fr, 1.1fr), align: (left, ..(center,) * 6),
+	table.header([Network], [Machines], [One node (s)], [Split (s)], [Speedup], [Rounds], [Overhead per round (ms)]),
+	..data.timing.map(r => (r.name, str(r.machines), if r.one_node_s == none { [not run] } else { n1(r.one_node_s) }, n1(r.split_s), if r.one_node_s == none { [--] } else { n2(r.one_node_s / r.split_s) }, int0(r.rounds), n1(r.overhead_ms))).flatten(),
+), caption: [Running time of split runs on separate machines]) <tab-time>
 
-#todo[\[Run the three samples on the deployed machines, copy the values from the report page, and add one or two sentences of discussion.\]]
+No split across machines was faster than one node where both were measured, and all six of those results were identical to the one-node run. The Regional ISP needed 29,033 rounds, so even a short wait in each round cost far more than the 2.5 s of computing. The three-site network took between 26.3 and 30.8 s on three machines, against 7.9 to 12.2 s on one node. The backbone on two machines took about twice as long as on one node, because that run lost 63.7 ms in every round. On three machines it finished in 93.3 s, but that run had no one-node comparison, so we give no speedup. The Regional ISP was not timed on three machines.
+
+The machines also differ in speed, and every round waits for the slowest part. When three nodes ran on a single computer, where a round trip is very short, the backbone took 48.4 and 49.5 s against 97.5 and 103.5 s on one node, a speedup of 2.0 to 2.1. The delay between the machines and their unequal speeds, not the method itself, therefore explain most of the loss. Splitting suits nodes on a fast local network, while independent copies suit distant machines.
 
 == Behaviour when a node fails
 
@@ -397,7 +399,7 @@ A security audit in November 2026 combined manual review, live probes and automa
 
 Computation uses electricity, and its footprint depends on the running time, the hardware and the source of the power @lannelongue2021. The project affects this in three ways.
 
-First, it uses existing machines, which avoids the manufacture of new servers. Second, splitting saves time but not energy. All packets must still be processed, and the coordination between the parts adds work. The platform therefore tells the user before a run whether a split is likely to be slower, and one node remains the better choice for small networks. Third, seeds make results repeatable, so a stored run does not need to be computed again to be checked by eye. We did not measure electrical power, so we make no numerical claim about emissions.
+First, it uses existing machines, which avoids the manufacture of new servers. Second, splitting can save time but not energy. All packets must still be processed, and the coordination between the parts adds work. The platform therefore tells the user before a run whether a split is likely to be slower, and one node remains the better choice for small networks. Third, seeds make results repeatable, so a stored run does not need to be computed again to be checked by eye. We did not measure electrical power, so we make no numerical claim about emissions.
 
 // ---------- Chapter 6 ----------
 = Project Planning
@@ -458,7 +460,7 @@ caption: [Gantt chart of the project, 23 September to 26 December 2026. Blue is 
 
 This project built a platform that runs network simulations on a pool of equal computers. It was deployed on three machines joined by an encrypted network. Any node can coordinate a run. The platform supports repeated copies for statistical confidence, exact splitting of one large simulation, four simulated attack campaigns, and a browser interface for the whole process.
 
-The single-queue model matched theory within 4% at loads up to 0.95. All 11 split runs equalled their one-node runs. A batch survived the loss of a node with unchanged statistics. The analysis showed that a split is worthwhile only when each window holds much more work than one network round trip. The attack campaigns showed that late detection costs more against a worm than against a flood.
+The single-queue model matched theory within 4% at loads up to 0.95. All 11 split runs equalled their one-node runs. A batch survived the loss of a node with unchanged statistics. The analysis showed that a split is worthwhile only when each window holds much more work than one network round trip, and across our machines it was slower than one node. The attack campaigns showed that late detection costs more against a worm than against a flood.
 
 == Limitations
 
@@ -476,7 +478,7 @@ The single-queue model matched theory within 4% at loads up to 0.95. All 11 spli
 + Discover nodes automatically and support joining and leaving.
 + Add TCP behaviour and import of real topologies and traffic traces.
 + Test larger pools, with machines of different speed and longer delays between them.
-+ Add login to the interface, a Bangla translation and a study with students to measure how well the platform teaches.
++ Add login to the interface, a Bangla translation and a study of how well it teaches.
 
 // ---------- References ----------
 #show bibliography: set heading(numbering: none)
