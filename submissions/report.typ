@@ -8,13 +8,11 @@
 #let todo(body) = text(fill: rgb("#d00000"), body)
 #let title = "A Peer-to-Peer Platform for Distributed Discrete-Event Network Simulation"
 #let students = (
-	(name: todo[STUDENT NAME 1], id: todo[ID\# 1]),
-	(name: todo[STUDENT NAME 2], id: todo[ID\# 2]),
-	(name: todo[STUDENT NAME 3], id: todo[ID\# 3]),
-	(name: todo[STUDENT NAME 4], id: todo[ID\# 4]),
+	(name: [Md Shadman Shihab], id: [2231639642]),
+	(name: [Md Nafiul Alam Chowdhury], id: [2231774642]),
 )
-#let advisor = todo[Dr. Riasat Khan]              // from the template, confirm
-#let advisor-rank = todo[Assistant Professor]     // from the template, confirm
+#let advisor = [Dr. Shahnewaz Siddique]
+#let advisor-rank = todo[Academic rank]           // the advisor's rank, still to fill in
 #let chair = todo[Dr. Rajesh Palit]               // from the template, confirm
 #let chair-rank = todo[Professor]                 // from the template, confirm
 #let term = todo[Term, Year]
@@ -80,7 +78,7 @@
 	#v(0.1in)
 	#text(size: 18pt, weight: "bold", title)
 	#v(0.5in)
-	#text(size: 14pt, weight: "bold", grid(columns: (2.2in, 1.2in), row-gutter: 1.1em, align: left,
+	#text(size: 14pt, weight: "bold", grid(columns: (2.8in, 1.2in), row-gutter: 1.1em, align: left,
 		..students.map(s => (s.name, s.id)).flatten()))
 	#v(0.5in)
 	*Faculty Advisor: \ #advisor \ #advisor-rank \ ECE Department*
@@ -173,7 +171,7 @@ The novelty lies in the combination. Fast parallel simulators exist, and so do g
 
 == Organization of the Report
 
-Chapter 2 reviews related research and its limitations. Chapter 3 describes the design, the tools and the implementation. Chapter 4 presents the experiments and discusses the results. Chapter 5 covers the impact of the project on society and the environment. Chapter 6 gives the plan and the budget. Chapter 7 maps the project to complex engineering problems and activities. Chapter 8 concludes with the limitations and future work.
+Chapter 2 reviews related research and its limitations. Chapter 3 describes the design, the tools and the implementation. Chapter 4 presents the experiments and discusses the results. Chapter 5 covers the impact of the project on society and the environment. Chapter 6 gives the project plan. Chapter 7 maps the project to complex engineering problems and activities. Chapter 8 concludes with the limitations and future work.
 
 // ---------- Chapter 2 ----------
 = Research Literature Review
@@ -404,7 +402,7 @@ Computation uses electricity, and its footprint depends on the running time, the
 First, it uses existing machines, which avoids the manufacture of new servers. Second, splitting saves time but not energy. All packets must still be processed, and the coordination between the parts adds work. The platform therefore tells the user before a run whether a split is likely to be slower, and one node remains the better choice for small networks. Third, seeds make results repeatable, so a stored run does not need to be computed again to be checked by eye. We did not measure electrical power, so we make no numerical claim about emissions.
 
 // ---------- Chapter 6 ----------
-= Project Planning and Budget
+= Project Planning
 
 @fig-gantt shows the schedule, taken from the dates of the commits in the project repository. The work went in short cycles. Each cycle added one capability and ended with tests. Security and usability work ran between the feature cycles.
 
@@ -423,19 +421,6 @@ First, it uses existing machines, which avoids the manufacture of new servers. S
 	([Measurements and report], fig.c3, ((94, 95),)),
 ), (([Sep], 0, 8), ([Oct], 8, 39), ([Nov], 39, 69), ([Dec 2026], 69, 95)), 95),
 caption: [Gantt chart of the project, 23 September to 26 December 2026. Blue is the platform, orange the simulation methods, and green assurance and delivery.]) <fig-gantt>
-
-@tab-budget lists the cost. All software has a free licence or a free plan. The project needed no new hardware. #todo[\[Confirm or replace the figures marked in red. Each member's responsibilities can be added here as a RACI chart.\]]
-
-#figure(table(columns: (2.2fr, 0.7fr, 1fr, 1fr, 1.8fr), align: (left, center, right, right, left),
-	[Item], [Quantity], [Unit price (BDT)], [Total (BDT)], [Remark],
-	[Go, Python, SimPy, React, SQLite and test tools], [1 set], [0], [0], [Free and open source],
-	[Docker Engine and Compose], [1], [0], [0], [Free on Linux],
-	[Tailscale], [1 network], [0], [0], [Free plan],
-	[Development computers], todo[3], todo[existing], [0], [Owned by the members, no purchase],
-	[Electricity and internet], todo[4 months], todo[amount], todo[amount], [Shared with normal use],
-	[Printing and binding], todo[copies], todo[amount], todo[amount], [Final report],
-	[*Total*], [], [], todo[*amount*], [],
-), caption: [Project budget]) <tab-budget>
 
 // ---------- Chapter 7 ----------
 = Complex Engineering Problems and Activities
