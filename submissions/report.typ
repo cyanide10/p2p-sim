@@ -107,8 +107,6 @@
 #front[DECLARATION]
 This is to declare that this project is our original work. No part of this work has been submitted elsewhere partially or fully for the award of any other degree or diploma. All project related information will remain confidential and shall not be disclosed without the formal consent of the project supervisor. Relevant previous works presented in this report have been properly acknowledged and cited. The plagiarism policy, as stated by the supervisor, has been maintained.
 
-#todo[\[Add any statement on the use of AI tools that the course or the supervisor requires, then delete this line.\]]
-
 #v(0.2in)
 Students' names & Signatures
 #for (i, s) in students.enumerate() [
