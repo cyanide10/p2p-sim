@@ -334,6 +334,8 @@ No split across machines was faster than one node where both were measured, and 
 
 The machines also differ in speed, and every round waits for the slowest part. When three nodes ran on a single computer, where a round trip is very short, the backbone took 48.4 and 49.5 s against 97.5 and 103.5 s on one node, a speedup of 2.0 to 2.1. The delay between the machines and their unequal speeds, not the method itself, therefore explain most of the loss. Splitting suits nodes on a fast local network, while independent copies suit distant machines.
 
+Independent copies gain much more, because they exchange nothing while they run. On 13 December 2026, nine batches of the single-queue model ran on the three-machine pool at load 0.8. They finished 6.9 to 20.5 times sooner than the same copies run one at a time on the coordinator, and the statistics were exactly the same. The largest batch had 3,999 copies and took 26.8 s instead of 383.9 s. The nodes pulled work at their own speed, so they completed 2,109, 1,345 and 545 of these copies. The gain comes from all the processor cores in the pool and not only from the number of machines, since each node runs one copy per core. In one of the nine batches only two nodes received work.
+
 == Behaviour when a node fails
 
 *During a batch.* One of three nodes was stopped while a batch of 120 copies was running. It had finished 13 copies and was working on four more. The coordinator returned those four to the queue, and the other two nodes ran them with the remaining copies. All 120 copies completed. The mean, deviation and interval of every metric were exactly equal to those of an undisturbed batch, because each copy depends only on its seed.
