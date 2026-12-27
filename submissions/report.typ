@@ -12,10 +12,10 @@
 	(name: [Md Nafiul Alam Chowdhury], id: [2231774642]),
 )
 #let advisor = [Dr. Shahnewaz Siddique]
-#let advisor-rank = todo[Academic rank]           // the advisor's rank, still to fill in
+#let advisor-rank = [Associate Professor]
 #let chair = todo[Dr. Rajesh Palit]               // from the template, confirm
 #let chair-rank = todo[Professor]                 // from the template, confirm
-#let term = todo[Term, Year]
+#let term = [Fall 2026]
 #let fixed(v, d) = { let s = str(calc.round(v, digits: d)); if "." not in s { s += "." }; s + "0" * (d - (s.len() - s.position(".") - 1)) }
 #let n1(v) = fixed(v, 1)
 #let n2(v) = fixed(v, 2)
@@ -122,7 +122,7 @@ Students' names & Signatures
 #front[ACKNOWLEDGEMENTS]
 The authors would like to express their heartfelt gratitude towards their project and research supervisor, #advisor, #advisor-rank, Department of Electrical and Computer Engineering, North South University, Bangladesh, for the invaluable support, precise guidance and advice given during the experiments, the research and the preparation of this report.
 
-Furthermore, the authors would like to thank the Department of Electrical and Computer Engineering, North South University, Bangladesh for facilitating the research. #todo[\[Name anyone else who helped, or delete this line.\]] The authors would also like to thank their loved ones for their countless sacrifices and continual support.
+Furthermore, the authors would like to thank the Department of Electrical and Computer Engineering, North South University, Bangladesh for facilitating the research. The authors would also like to thank their loved ones for their countless sacrifices and continual support.
 
 // ---------- Abstract ----------
 #front[ABSTRACT]
