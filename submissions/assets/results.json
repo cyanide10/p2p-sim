@@ -234,5 +234,14 @@
 				1.68
 			]
 		]
-	}
+	},
+	"timing": [
+		{"name": "Regional ISP", "date": "2026-12-02", "seed": 1796236097522, "machines": 2, "one_node_s": 2.548, "split_s": 78.207, "busiest_compute_s": 7.694, "rounds": 29033, "overhead_ms": 2.43},
+		{"name": "Regional ISP", "date": "2026-12-02", "seed": 1796237505987, "machines": 2, "one_node_s": 2.506, "split_s": 54.797, "busiest_compute_s": 4.136, "rounds": 29033, "overhead_ms": 1.74},
+		{"name": "Three-site WAN", "date": "2026-12-13", "seed": 889359, "machines": 3, "one_node_s": 12.233, "split_s": 30.644, "busiest_compute_s": 4.884, "rounds": 2858, "overhead_ms": 9.01},
+		{"name": "Three-site WAN", "date": "2026-12-13", "seed": 659155, "machines": 3, "one_node_s": 7.89, "split_s": 26.333, "busiest_compute_s": 4.874, "rounds": 2858, "overhead_ms": 7.51},
+		{"name": "Three-site WAN", "date": "2026-12-13", "seed": 583349, "machines": 3, "one_node_s": 8.159, "split_s": 30.778, "busiest_compute_s": 4.954, "rounds": 2858, "overhead_ms": 9.04},
+		{"name": "Multi-region backbone", "date": "2026-12-13", "seed": 277578, "machines": 2, "one_node_s": 107.987, "split_s": 210.364, "busiest_compute_s": 86.159, "rounds": 1949, "overhead_ms": 63.73},
+		{"name": "Multi-region backbone", "date": "2026-12-10", "seed": 820274, "machines": 3, "one_node_s": null, "split_s": 93.288, "busiest_compute_s": 66.814, "rounds": 1949, "overhead_ms": 13.58}
+	]
 }
