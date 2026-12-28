@@ -13,8 +13,8 @@
 )
 #let advisor = [Dr. Shahnewaz Siddique]
 #let advisor-rank = [Associate Professor]
-#let chair = todo[Dr. Rajesh Palit]               // from the template, confirm
-#let chair-rank = todo[Professor]                 // from the template, confirm
+#let chair = [Dr. Sifat Momen]
+#let chair-rank = [Professor]
 #let term = [Fall 2026]
 #let fixed(v, d) = { let s = str(calc.round(v, digits: d)); if "." not in s { s += "." }; s + "0" * (d - (s.len() - s.position(".") - 1)) }
 #let n1(v) = fixed(v, 1)
@@ -327,10 +327,10 @@ This effect was clear when the pool first ran on separate machines. An early spl
 
 #figure(table(columns: (1.75fr, 0.85fr, 0.9fr, 0.8fr, 0.85fr, 0.8fr, 1.1fr), align: (left, ..(center,) * 6),
 	table.header([Network], [Machines], [One node (s)], [Split (s)], [Speedup], [Rounds], [Overhead per round (ms)]),
-	..data.timing.map(r => (r.name, str(r.machines), if r.one_node_s == none { [not run] } else { n1(r.one_node_s) }, n1(r.split_s), if r.one_node_s == none { [--] } else { n2(r.one_node_s / r.split_s) }, int0(r.rounds), n1(r.overhead_ms))).flatten(),
+	..data.timing.map(r => (r.name, str(r.machines), if r.one_node_s == none { [--] } else { n1(r.one_node_s) }, n1(r.split_s), if r.one_node_s == none { [--] } else { n2(r.one_node_s / r.split_s) }, int0(r.rounds), n1(r.overhead_ms))).flatten(),
 ), caption: [Running time of split runs on separate machines]) <tab-time>
 
-No split across machines was faster than one node where both were measured, and all six of those results were identical to the one-node run. The Regional ISP needed 29,033 rounds, so even a short wait in each round cost far more than the 2.5 s of computing. The three-site network took between 26.3 and 30.8 s on three machines, against 7.9 to 12.2 s on one node. The backbone on two machines took about twice as long as on one node, because that run lost 63.7 ms in every round. On three machines it finished in 93.3 s, but that run had no one-node comparison, so we give no speedup. The Regional ISP was not timed on three machines.
+No split across machines was faster than one node where both were measured, and all six of those results were identical to the one-node run. The Regional ISP needed 29,033 rounds, so even a short wait in each round cost far more than the 2.5 s of computing. The three-site network took between 26.3 and 30.8 s on three machines, against 7.9 to 12.2 s on one node. The backbone on two machines took about twice as long as on one node, because that run lost 63.7 ms in every round. On three machines it finished in 93.3 s, but that run had no one-node comparison, so we give no speedup. The one node run takes a long time execute and its the reason why it was avoided. The Regional ISP was not timed on three machines.
 
 The machines also differ in speed, and every round waits for the slowest part. When three nodes ran on a single computer, where a round trip is very short, the backbone took 48.4 and 49.5 s against 97.5 and 103.5 s on one node, a speedup of 2.0 to 2.1. The delay between the machines and their unequal speeds, not the method itself, therefore explain most of the loss. Splitting suits nodes on a fast local network, while independent copies suit distant machines.
 
@@ -429,7 +429,7 @@ caption: [Gantt chart of the project, 23 September to 26 December 2026. Blue is 
 
 == Complex Engineering Problems (CEP)
 
-@tab-cep relates the project to the attributes of complex engineering problems. #todo[\[Discuss both tables with the supervisor.\]]
+@tab-cep relates the project to the attributes of complex engineering problems. 
 
 #figure(table(columns: (0.4fr, 1.2fr, 4fr), align: (center + horizon, left + horizon, left),
 	table.header(table.cell(colspan: 2, align: center)[Attributes], [Addressing the complex engineering problems (P) in the project]),
